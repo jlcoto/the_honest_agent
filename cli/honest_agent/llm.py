@@ -47,7 +47,7 @@ OPENAI_DECISIONS_PREFIX = "decision:"
 def provider_for(model: str) -> str:
     """The provider behind a model name: TypeSafe for jev-*, Google for gemini-decision-*,
     OpenAI's Decisions API for decision:<model>, OpenAI for GPT/o-series names
-    (gpt-5.4-mini, o4-mini, ...), Anthropic otherwise."""
+    (gpt-5.4-mini, o3, ...), Anthropic otherwise."""
     name = model.lower()
     if name.startswith("jev-"):
         return TYPESAFE
