@@ -141,7 +141,7 @@ targets:
   `llm_judge`. It defaults to `low`, whether the grading model is the default or one you
   choose: grading against an expected answer needs little thinking. Decision models take
   none.
-- Claude Haiku 4.5 and Sonnet 4.5 and OpenAI's GPT-4 models don't accept an effort, so
+- Claude Haiku 4.5 and OpenAI's GPT-4 models don't accept an effort, so
   `run` stops if one is set for them. As a grading model they get no effort by default.
 
 ## Other target settings
@@ -168,7 +168,7 @@ order:
 3. `honest_agent_config.yml`;
 4. honest-agent's own default.
 
-So if the config says `model: claude-sonnet-4-5` but you run
+So if the config says `model: claude-sonnet-5-5` but you run
 `honest-agent run --model claude-haiku-5-5`, that run uses `claude-haiku-5-5`. The flag
 changes only that one run; the config stays as it is.
 
