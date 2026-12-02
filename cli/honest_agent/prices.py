@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 
 from .llm import response_cache_tokens, response_tokens
 
-PRICES_AS_OF = "2026-11-07"
+PRICES_AS_OF = "2026-12-02"
 
 
 @dataclass(frozen=True)
@@ -53,6 +53,7 @@ BUILT_IN: dict[str, Price] = {
     "claude-haiku-5-5": Price(0.10, 0.50, 0.01, 0.125, **_long(100_000, 0.50, 2.50, 0.05, 0.625)),
     "claude-sonnet-5-5": Price(2.00, 10.00, 0.10, 2.50),
     "claude-opus-5-5": Price(4.00, 20.00, 0.20, 5.00),
+    "claude-fable-5-2": Price(8.00, 40.00, 0.20, 10.00),
     "claude-fable-5-1": Price(10.00, 50.00, 0.25, 12.50),
     "claude-fable-5": Price(10.00, 50.00, 1.00, 12.50),
     "claude-sonnet-5": Price(2.00, 10.00, 0.20, 2.50),
@@ -65,12 +66,14 @@ BUILT_IN: dict[str, Price] = {
     "claude-sonnet-4-5": Price(3.00, 15.00, 0.30, 3.75),
     "claude-haiku-4-5": Price(1.00, 5.00, 0.10, 1.25),
     # OpenAI: input, output, cached input; long prompts are those over 272k input tokens.
+    "gpt-6.2-astra": Price(8.00, 40.00, 0.40, 0.0, **_long(272_000, 16.00, 60.00, 0.80, 0.0)),
+    "gpt-6.2-sol": Price(2.00, 10.00, 0.10, 0.0, **_long(272_000, 4.00, 15.00, 0.20, 0.0)),
     "gpt-6-luna": Price(0.10, 0.50, 0.01, 0.0, **_long(272_000, 0.20, 0.75, 0.02, 0.0)),
     "gpt-6.1-sol": Price(2.00, 10.00, 0.10, 0.0, **_long(272_000, 4.00, 15.00, 0.20, 0.0)),
     "gpt-6.1-terra": Price(1.00, 5.00, 0.05, 0.0, **_long(272_000, 2.00, 7.50, 0.10, 0.0)),
     "gpt-6-sol": Price(2.00, 10.00, 0.20, 0.0, **_long(272_000, 4.00, 15.00, 0.40, 0.0)),
     "gpt-6-astra": Price(10.00, 50.00, 1.00, 0.0, **_long(272_000, 20.00, 75.00, 2.00, 0.0)),
-    "gpt-5.6-sol": Price(4.00, 20.00, 0.40, 0.0, **_long(272_000, 8.00, 30.00, 0.80, 0.0)),
+    "gpt-5.6-sol": Price(5.00, 30.00, 0.50, 0.0, **_long(272_000, 10.00, 45.00, 1.00, 0.0)),
     "gpt-5.6-terra": Price(2.00, 12.00, 0.20, 0.0, **_long(272_000, 4.00, 18.00, 0.40, 0.0)),
     "gpt-5.6-luna": Price(0.20, 1.20, 0.02, 0.0, **_long(272_000, 0.40, 1.80, 0.04, 0.0)),
     "gpt-5.5": Price(5.00, 30.00, 0.50, 0.0, **_long(272_000, 10.00, 45.00, 1.00, 0.0)),

@@ -4,8 +4,16 @@ honest-agent is in alpha: a minor version (0.1 -> 0.2) can break things, and
 its notes start with what changed and what to do. A patch version (0.1.0 ->
 0.1.1) only fixes bugs.
 
-## Unreleased
+## v0.6.0 (alpha) — 2026-12-02
 
+- **`grading_effort` now defaults to `low` for a grading model you choose too**, not only
+  for the default one, and for both methods. Before, naming any grading model, even only
+  the `llm_judge` one, sent no effort, so the provider's default applied: earlier runs
+  with a named grading model were graded at that default. Models that take no effort
+  setting still get none, and each result records the effort its grading call sent.
+- **The default grading model for OpenAI agents is now `gpt-6.2-sol`** (was `gpt-6.1-sol`),
+  OpenAI's newer Sol at the same price. Runs graded by the default may score a little
+  differently from earlier ones: to compare with those, set `grading_model: gpt-6.1-sol`.
 - **OpenAI's GPT-5.6 and GPT-6 models can be the agent.** honest-agent now talks to OpenAI
   through the Responses API, for the agent and for the grading model. Before, it used
   Chat Completions, where models that think by default, or are given an `effort`, can't
@@ -30,13 +38,11 @@ its notes start with what changed and what to do. A patch version (0.1.0 ->
   `grading_model: {extract_match: ..., llm_judge: ...}`. A method left out gets the
   default. A single model, and `--grading-model`, still set both, so existing configs
   grade as before.
-- **`grading_effort` now defaults to `low` for a grading model you choose too**, not only
-  for the default one, and for both methods. Before, naming any grading model, even only
-  the `llm_judge` one, sent no effort, so the provider's default applied: earlier runs
-  with a named grading model were graded at that default. Models that take no effort
-  setting still get none, and each result records the effort its grading call sent.
 - **Each result records the model that graded it**, read from its own grading call, so a
   run with two grading models labels and prices every result right.
+- **Prices are checked as of 2026-12-02.** `gpt-5.6-sol` now costs $5 input and $30 output
+  per million tokens (was $4 and $20), $10 and $45 above 272k. New: `claude-fable-5-2`,
+  `gpt-6.2-sol` and `gpt-6.2-astra`. Past runs keep the prices they ran with.
 - `openai` is now `>=3.27`, for its Decisions API.
 
 ## v0.5.0 (alpha) — 2026-11-07
