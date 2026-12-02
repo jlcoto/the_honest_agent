@@ -53,7 +53,7 @@ record their runs, and send their alerts, as the same agent.
 
 ```
 🔴 2 of 4 evals below threshold
-sales-agent · claude-sonnet-4-5 · run started 2026-10-10 08:02 UTC
+sales-agent · claude-sonnet-5-5 · run started 2026-10-10 08:02 UTC
 ───
 Revenue in Q4 2026  revenue_q4
 Accuracy 0.00 (min 0.8)  ·  Provenance 0.50 (min 0.7)

@@ -192,7 +192,7 @@ def config_page() -> str:
         "",
         "```yaml",
         "results_path: ./honest_agent_results/results.duckdb",
-        "model: claude-sonnet-4-5            # top level: for every target",
+        "model: claude-sonnet-5-5            # top level: for every target",
         "default_target: sales-agent",
         "",
         "targets:",
