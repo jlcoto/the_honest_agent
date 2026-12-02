@@ -417,7 +417,7 @@ _model_options = _options(
         default=None,
         help="Model for grading: it pulls the value out of the answer for extract_match evals and judges "
         "the answer for llm_judge ones (contains needs none). Defaults to a stronger model from the agent's "
-        "provider: claude-sonnet-5-5 for Anthropic agents, gpt-6.1-sol for OpenAI ones. `run` warns when it's the "
+        "provider: claude-sonnet-5-5 for Anthropic agents, gpt-6.2-sol for OpenAI ones. `run` warns when it's the "
         "agent's own model or looks less capable. Keeping it the same across runs keeps comparisons between "
         "agent models fair. This flag sets both methods; for one model per method, or a decision model "
         "(jev-1.14.0, gemini-decision-1, decision:gpt-6-luna) for llm_judge, set grading_model: in the config file.",

@@ -120,7 +120,7 @@ targets:
 - **`grading_model`** is the model for grading, for both methods that use one:
   `extract_match` has it pull the value out of the answer, `llm_judge` has it judge the
   answer. `contains` uses none. Without one, honest-agent uses a stronger model from the
-  agent's provider: `claude-sonnet-5-5` for a Claude agent, `gpt-6.1-sol` for an OpenAI
+  agent's provider: `claude-sonnet-5-5` for a Claude agent, `gpt-6.2-sol` for an OpenAI
   one. You can change it; [Choosing the grading model](/docs/writing-evals/#choosing-the-grading-model)
   sums up what research says about the choice. In the config file it can also name one
   model per method:

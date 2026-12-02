@@ -400,7 +400,7 @@ def provider_error(exc: BaseException) -> str | None:
 # Used when --grading-model isn't given: a stronger model than the default agent, from the
 # agent's own provider (so one API key is enough). Never the agent's model by default: a
 # model grading its own answers tends to favour them.
-DEFAULT_GRADING_MODELS = {ANTHROPIC: "claude-sonnet-5-5", OPENAI: "gpt-6.1-sol"}
+DEFAULT_GRADING_MODELS = {ANTHROPIC: "claude-sonnet-5-5", OPENAI: "gpt-6.2-sol"}
 # The default judge's effort: grading against an expected answer needs little thinking.
 DEFAULT_GRADING_EFFORT = "low"
 

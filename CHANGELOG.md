@@ -11,6 +11,9 @@ its notes start with what changed and what to do. A patch version (0.1.0 ->
   the `llm_judge` one, sent no effort, so the provider's default applied: earlier runs
   with a named grading model were graded at that default. Models that take no effort
   setting still get none, and each result records the effort its grading call sent.
+- **The default grading model for OpenAI agents is now `gpt-6.2-sol`** (was `gpt-6.1-sol`),
+  OpenAI's newer Sol at the same price. Runs graded by the default may score a little
+  differently from earlier ones: to compare with those, set `grading_model: gpt-6.1-sol`.
 - **OpenAI's GPT-5.6 and GPT-6 models can be the agent.** honest-agent now talks to OpenAI
   through the Responses API, for the agent and for the grading model. Before, it used
   Chat Completions, where models that think by default, or are given an `effort`, can't
