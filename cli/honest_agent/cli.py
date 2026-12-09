@@ -28,7 +28,8 @@ from .config_file import (
 )
 from .derive import derive_result
 from .eval_loader import load_evals, nothing_selected, number_format_warnings, select_evals
-from .llm import (
+from .mcp_client import DEFAULT_TOOL_TIMEOUT
+from .models import (
     API_KEY_ENV,
     DEFAULT_GRADING_EFFORT,
     EFFORTS,
@@ -43,7 +44,6 @@ from .llm import (
     looks_less_capable,
     provider_for,
 )
-from .mcp_client import DEFAULT_TOOL_TIMEOUT
 from .prices import PRICES_AS_OF, price_for
 from .raw import read_records
 from .runner import RunError, grader_shown, graders_label, run_evals, with_effort

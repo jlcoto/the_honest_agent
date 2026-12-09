@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 from honest_agent.config_file import ConfigError, load_config
-from honest_agent.llm import ANTHROPIC, OPENAI_CHAT, OPENAI_RESPONSES
+from honest_agent.llm import OPENAI_CHAT, OPENAI_RESPONSES
+from honest_agent.models import ANTHROPIC
 from honest_agent.prices import BUILT_IN, PRICES_AS_OF, Price, call_cost, price_for, usd
 from honest_agent.runner import cost_line, saved_prices
 

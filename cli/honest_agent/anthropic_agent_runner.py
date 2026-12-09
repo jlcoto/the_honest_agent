@@ -11,7 +11,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .agent_runner import AgentClient, plain_content
-from .llm import ANTHROPIC, effort_params
+from .llm import effort_params
+from .models import ANTHROPIC
 
 if TYPE_CHECKING:
     from .raw import EvalRecorder

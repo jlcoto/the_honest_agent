@@ -609,7 +609,7 @@ def test_a_grading_model_from_a_lower_tier_gets_a_warning(fake_run, in_tmp_dir):
 
 
 def test_tiers_compare_within_a_provider_only():
-    from honest_agent.llm import looks_less_capable
+    from honest_agent.models import looks_less_capable
 
     assert looks_less_capable("claude-sonnet-5-5", "claude-opus-5-5")
     assert looks_less_capable("gpt-6-luna", "gpt-6-astra")

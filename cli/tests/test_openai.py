@@ -19,19 +19,17 @@ from honest_agent.agent_runner import to_jsonable
 from honest_agent.cli import main
 from honest_agent.grading import GRADING_SCHEMAS
 from honest_agent.llm import (
-    ANTHROPIC,
-    OPENAI,
     OPENAI_CHAT,
     OPENAI_RESPONSES,
     OpenAIJudge,
     provider_error,
-    provider_for,
     recorded_provider,
     response_cache_tokens,
     response_stop,
     response_text,
     response_tokens,
 )
+from honest_agent.models import ANTHROPIC, OPENAI, provider_for
 from honest_agent.openai_agent_runner import OpenAIMCPAgentClient, OpenAIResponsesAgentClient
 from honest_agent.runner import run_apis
 

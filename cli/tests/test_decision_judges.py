@@ -21,20 +21,22 @@ from honest_agent.cli import main
 from honest_agent.config_file import ConfigError, load_config
 from honest_agent.grading import DECISION_QUESTION, NOT_GRADED, decision_grade, judge_state
 from honest_agent.llm import (
-    GOOGLE,
-    OPENAI_DECISIONS,
-    TYPESAFE,
     GeminiDecisionJudge,
     OpenAIDecisionJudge,
     TypeSafeDecisionJudge,
+    decision_answer,
+    response_tokens,
+    served_model,
+)
+from honest_agent.models import (
+    GOOGLE,
+    OPENAI_DECISIONS,
+    TYPESAFE,
     api_key_name,
     api_key_set,
-    decision_answer,
     is_alias,
     is_decision_model,
     provider_for,
-    response_tokens,
-    served_model,
 )
 from honest_agent.notify import alert_message
 from honest_agent.raw import RunRecorder, read_records
