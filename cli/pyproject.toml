@@ -5,7 +5,7 @@ description = "CLI that runs LLM evals against an agent, grades accuracy/provena
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     # Each range starts at the version tested and stops before the next major one (the next
     # minor for 0.x tools like ruff), so installs never get an untested major release.
@@ -22,8 +22,7 @@ dependencies = [
     "openai>=3.27,<4",
     # Decision models as llm_judge graders: TypeSafe's Jev and Google's Gemini Decisions.
     "typesafe-sdk>=0.7.5,<0.8",
-    # Every google-genai release with Decisions needs Python 3.11, so a Gemini judge does too.
-    "google-genai>=3.6,<4; python_version >= '3.11'",
+    "google-genai>=3.6,<4",
     "sqlglot>=30.21,<31",
 ]
 
@@ -49,7 +48,7 @@ include = ["honest_agent*"]
 honest_agent = ["report_ui/**/*", "example/*", "skill/**/*"]
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 line-length = 120
 
 [tool.ruff.lint]

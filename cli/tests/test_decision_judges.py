@@ -7,13 +7,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
 from pathlib import Path
 
 import openai.types
 import pytest
 import typesafe_sdk
 from click.testing import CliRunner
+from google.genai._gaos.types.decisions import CreateDecisionResponse
 from recorded import claude_reply, definition, model_call, text
 
 from honest_agent.agent_runner import to_jsonable
@@ -67,18 +67,13 @@ OPENAI_RESPONSE = to_jsonable(
         }
     )
 )
-# Google's SDK needs Python 3.11, so it isn't installed on 3.10: its response is then the
-# JSON as recorded.
-_GOOGLE_JSON = {
-    "answers": {"correct": {"type": "noul", "noul": 0.99, "confidence": 0.9}},
-    "usage": {"total_input_tokens": 140, "total_output_tokens": 0},
-}
-try:
-    from google.genai._gaos.types.decisions import CreateDecisionResponse
-except ImportError:
-    CreateDecisionResponse = None
-GOOGLE_RESPONSE = (
-    to_jsonable(CreateDecisionResponse.model_validate(_GOOGLE_JSON)) if CreateDecisionResponse else _GOOGLE_JSON
+GOOGLE_RESPONSE = to_jsonable(
+    CreateDecisionResponse.model_validate(
+        {
+            "answers": {"correct": {"type": "noul", "noul": 0.99, "confidence": 0.9}},
+            "usage": {"total_input_tokens": 140, "total_output_tokens": 0},
+        }
+    )
 )
 
 
@@ -381,10 +376,7 @@ def test_a_decision_judge_needs_its_providers_key(project, fake_run):
     result = _invoke()
 
     assert result.exit_code == 1
-    if sys.version_info >= (3, 11):
-        assert "GEMINI_API_KEY (or GOOGLE_API_KEY) not set" in result.output
-    else:  # Google's SDK isn't installed below 3.11, which run says first
-        assert "gemini-decision-1 needs Python 3.11 or later" in result.output
+    assert "GEMINI_API_KEY (or GOOGLE_API_KEY) not set" in result.output
 
 
 def test_an_alias_as_judge_gets_a_warning_and_the_run_shows_each_grader(project, fake_run):

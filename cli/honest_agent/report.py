@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .storage import latest_run_timestamp, read_all_results, read_tool_calls, read_traces
@@ -46,7 +46,7 @@ def build_report_data(results_path: str, days: int = DEFAULT_WINDOW_DAYS) -> dic
     since = window_start(latest_run_timestamp(results_path), days)
     results = sorted(read_all_results(results_path, since), key=lambda r: (r["run_timestamp"], r["eval_id"]))
     return {
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "window": {"days": days, "since": since},
         "results": results,
         # `traces` rows, under the key the report UI reads (ui/src/data/types.ts).

@@ -28,7 +28,7 @@ import time
 import uuid
 from collections.abc import Awaitable
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from .agent_runner import to_jsonable
@@ -87,7 +87,7 @@ def honest_agent_version() -> str:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 class RunRecorder:
