@@ -108,8 +108,9 @@ targets:
 ```
 
 - **`model`** runs the agent. Without one, honest-agent picks a small, cheap model from
-  the key it finds: `claude-haiku-5-5` if `ANTHROPIC_API_KEY` is set, otherwise
-  `gpt-5.4-mini`. It prints which one it chose.
+  the key it finds: `claude-haiku-5-5` if `ANTHROPIC_API_KEY` is set, `gpt-5.4-mini` if
+  `OPENAI_API_KEY` is. It prints which one it chose. With both keys set it doesn't pick:
+  `run` stops and asks you to choose with `--model` or `model:`.
 - **OpenAI models run on the [Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses),**
   as the agent and as the grading model, GPT-5.6 and GPT-6 included. Nothing is stored at
   OpenAI between steps (`store: false`): each step sends the conversation so far,

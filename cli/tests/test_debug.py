@@ -77,6 +77,19 @@ def test_debug_passes_against_the_demo_server_and_creates_nothing(demo_project):
     assert not Path("honest_agent_results").exists()
 
 
+def test_debug_fails_the_config_check_when_two_providers_keys_are_set_and_no_model(demo_project):
+    Path("honest_agent_config.yml").write_text(
+        f"default_target: demo\ntargets:\n  demo:\n    mcp_command: {DEMO_COMMAND!r}\n    evals_dir: evals\n"
+    )
+
+    result = _debug(OPENAI_API_KEY="test")
+
+    assert result.exit_code == 1
+    lines = _lines(result.output)
+    assert lines["Config"].startswith("FAILED   ANTHROPIC_API_KEY and OPENAI_API_KEY are both set")
+    assert lines["Variables"] == "skipped  no model chosen"
+
+
 def test_debug_passes_the_config_check_for_a_gpt6_agent(demo_project):
     result = _debug("--model", "gpt-6-luna", OPENAI_API_KEY="test")
 

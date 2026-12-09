@@ -266,11 +266,32 @@ def test_a_providers_error_reads_as_one_line():
     assert provider_error(ValueError("not a provider's")) is None
 
 
-def test_without_model_claude_is_the_default_when_both_keys_are_set(fake_run, in_tmp_dir):
+def test_without_model_two_providers_keys_stop_the_run(fake_run, in_tmp_dir):
     result = _invoke_run([], {"OPENAI_API_KEY": "test", "ANTHROPIC_API_KEY": "test"})
 
+    assert result.exit_code == 1
+    assert "ANTHROPIC_API_KEY and OPENAI_API_KEY are both set, so honest-agent won't pick a model" in result.output
+    assert "--model, HONEST_AGENT_MODEL, or model: in honest_agent_config.yml" in result.output
+    assert not fake_run
+
+
+def test_a_model_given_runs_with_two_providers_keys_set(fake_run, in_tmp_dir):
+    result = _invoke_run(["--model", "gpt-5.4-mini"], {"OPENAI_API_KEY": "test", "ANTHROPIC_API_KEY": "test"})
+
     assert result.exit_code == 0, result.output
-    assert fake_run["model"] == "claude-haiku-5-5"
+    assert fake_run["model"] == "gpt-5.4-mini"
+
+
+def test_a_model_name_honest_agent_doesnt_know_gets_a_warning(fake_run, in_tmp_dir):
+    # Per-method grading models are config-only: on the command line this is one odd name.
+    result = _invoke_run(["--grading-model", "llm_judge=jev-1.14.0"], {"ANTHROPIC_API_KEY": "test"})
+
+    assert result.exit_code == 0, result.output
+    assert (
+        "WARNING: honest-agent doesn't recognise the model llm_judge=jev-1.14.0, so it sends it to Anthropic."
+        in result.output
+    )
+    assert "recognise the model claude-haiku-5-5" not in result.output
 
 
 def test_honest_agent_model_sets_the_default_model(fake_run, in_tmp_dir):

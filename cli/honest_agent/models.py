@@ -29,6 +29,12 @@ _OPENAI_PREFIXES = ("gpt-", "chatgpt-", "o1", "o3", "o4")
 # gpt-6-luna is both a chat model and the Decisions API's model, so the Decisions one is
 # written with this prefix; plain gpt-6-luna stays the chat model.
 OPENAI_DECISIONS_PREFIX = "decision:"
+# How a name starts says which provider it's from. A name with none of these starts still
+# goes to Anthropic, but it's more often a typo, or a model from a provider honest-agent
+# doesn't support, so it gets a warning (is_known).
+_KNOWN_PREFIXES = ("claude-", "jev-", "gemini-decision", OPENAI_DECISIONS_PREFIX, *_OPENAI_PREFIXES)
+# How messages name the providers whose models can be the agent.
+PROVIDER_NAMES = {ANTHROPIC: "Anthropic", OPENAI: "OpenAI"}
 
 
 def provider_for(model: str) -> str:
@@ -43,6 +49,11 @@ def provider_for(model: str) -> str:
     if name.startswith(OPENAI_DECISIONS_PREFIX):
         return OPENAI_DECISIONS
     return OPENAI if name.startswith(_OPENAI_PREFIXES) else ANTHROPIC
+
+
+def is_known(model: str) -> bool:
+    """Whether `model` starts like a name of a provider honest-agent supports."""
+    return model.lower().startswith(_KNOWN_PREFIXES)
 
 
 def is_decision_model(model: str) -> bool:
@@ -130,10 +141,24 @@ def looks_less_capable(grading_model: str, model: str) -> bool:
     return judge is not None and agent is not None and judge < agent
 
 
+class SeveralKeys(Exception):
+    """More than one provider's API key is set and no model is given."""
+
+    def __init__(self, providers: list[str]):
+        super().__init__(providers)
+        self.providers = providers
+
+
+def default_providers(environ: Mapping[str, str]) -> list[str]:
+    """The providers with a default model whose API key is set."""
+    return [provider for provider in DEFAULT_MODELS if environ.get(API_KEY_ENV[provider])]
+
+
 def default_model(environ: Mapping[str, str]) -> str | None:
-    """Claude's default when ANTHROPIC_API_KEY is set (including when both keys are),
-    else OpenAI's when OPENAI_API_KEY is set, else None."""
-    for provider in (ANTHROPIC, OPENAI):
-        if environ.get(API_KEY_ENV[provider]):
-            return DEFAULT_MODELS[provider]
-    return None
+    """The default model of the one provider whose API key is set, or None when no key is.
+    Raises SeveralKeys when more than one is: which provider runs is the user's choice,
+    not an order honest-agent picks."""
+    providers = default_providers(environ)
+    if len(providers) > 1:
+        raise SeveralKeys(providers)
+    return DEFAULT_MODELS[providers[0]] if providers else None

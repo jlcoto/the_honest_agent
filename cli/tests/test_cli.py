@@ -24,7 +24,7 @@ from honest_agent.thresholds import EVAL_ERROR, failing_rows
 SQL = "select count(*) from agent_quiz_demo.public.orders"
 
 
-def test_logs_prints_each_recorded_call_as_stored(tmp_path: Path):
+def test_logs_prints_each_recorded_call_as_stored(tmp_path: Path, in_tmp_dir):
     path = str(tmp_path / "results.duckdb")
     record(
         path,

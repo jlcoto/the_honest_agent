@@ -32,15 +32,19 @@ from .mcp_client import DEFAULT_TOOL_TIMEOUT
 from .models import (
     API_KEY_ENV,
     DEFAULT_GRADING_EFFORT,
+    DEFAULT_MODELS,
     EFFORTS,
-    OPENAI,
+    PROVIDER_NAMES,
+    SeveralKeys,
     api_key_name,
     api_key_set,
     default_grading_model,
     default_model,
+    default_providers,
     effort_unsupported,
     is_alias,
     is_decision_model,
+    is_known,
     looks_less_capable,
     provider_for,
 )
@@ -192,7 +196,7 @@ def _resolve_models(
     model would have to extract a value."""
     model = _from_layers(ctx, "model", model, layer)
     model_defaulted = not model
-    model = model or default_model(os.environ)
+    model = model or _default_model()
     grading_model = _from_layers(ctx, "grading_model", grading_model, layer)
     grading_defaulted = not grading_model
     graders = {}
@@ -228,6 +232,19 @@ def _resolve_models(
                 f"Remove {key} (--{key.replace('_', '-')}) or pick another model."
             )
     return Models(model, graders, effort, grading_effort, model_defaulted, grading_defaulted)
+
+
+def _default_model() -> str | None:
+    """The default model for the API key that's set; stops when several are."""
+    try:
+        return default_model(os.environ)
+    except SeveralKeys as exc:
+        keys = [API_KEY_ENV[provider] for provider in exc.providers]
+        raise click.ClickException(
+            f"{', '.join(keys[:-1])} and {keys[-1]} are {'both' if len(keys) == 2 else 'all'} set, "
+            "so honest-agent won't pick a model for you. "
+            f"Choose one with --model, HONEST_AGENT_MODEL, or model: in {CONFIG_FILE_NAME}."
+        ) from None
 
 
 def _effort_value(value: str | None, key: str) -> str | None:
@@ -269,6 +286,18 @@ def grading_model_warnings(models: Models) -> list[str]:
                 f"no more accurate than the model it grades gives a weaker signal. More in {GRADING_MODEL_DOCS}"
             )
     return warnings
+
+
+def unknown_model_warnings(models: Models) -> list[str]:
+    """A warning per model whose name honest-agent doesn't recognise: it goes to Anthropic,
+    so a typo fails only at the first call."""
+    names = dict.fromkeys(name for name in [models.model, *models.grading_models] if name)
+    return [
+        f"honest-agent doesn't recognise the model {name}, so it sends it to Anthropic. Check the name: "
+        f"supported models start with claude-, gpt-, o1, o3, o4, jev-, gemini-decision or decision:."
+        for name in names
+        if not is_known(name)
+    ]
 
 
 def _missing_keys(models: Models) -> list[str]:
@@ -401,8 +430,8 @@ _model_options = _options(
         envvar="HONEST_AGENT_MODEL",
         default=None,
         help="Model to evaluate (the agent under test): a Claude model, or an OpenAI one (gpt-*, o3, ...). "
-        "Only the API key for its provider is needed. Defaults to claude-haiku-5-5 if ANTHROPIC_API_KEY is set, "
-        "else gpt-5.4-mini if OPENAI_API_KEY is set.",
+        "Only the API key for its provider is needed. Defaults to claude-haiku-5-5 if only ANTHROPIC_API_KEY is set, "
+        "gpt-5.4-mini if only OPENAI_API_KEY is; with both set, a model must be given.",
     ),
     click.option(
         "--grading-model",
@@ -557,9 +586,9 @@ def run(
     if models.grading_defaulted:
         click.echo(
             f"No --grading-model given; using {models.graders_shown()}, "
-            f"the default for {'OpenAI' if provider_for(model) == OPENAI else 'Anthropic'} agents."
+            f"the default for {PROVIDER_NAMES[provider_for(model)]} agents."
         )
-    for warning in grading_model_warnings(models):
+    for warning in unknown_model_warnings(models) + grading_model_warnings(models):
         click.echo(f"WARNING: {warning}")
     if missing := _missing_keys(models):
         raise click.ClickException(
@@ -694,7 +723,10 @@ def debug(
     except click.ClickException as exc:
         report.failed("Config", exc.message)
         # The models as written, so the API key check below can still name their keys.
-        model = _from_layers(ctx, "model", model, layer) or default_model(os.environ)
+        try:
+            model = _from_layers(ctx, "model", model, layer) or _default_model()
+        except click.ClickException:  # several keys set: the Config check says so
+            model = None
         written = _from_layers(ctx, "grading_model", grading_model, layer)
         per_method = written if isinstance(written, dict) else dict.fromkeys(GRADING_METHODS, written)
         # A decision model as the agent has no default grading model.
@@ -708,12 +740,13 @@ def debug(
         else:
             where = f"target {chosen.name}" if chosen else "no targets"
             report.ok("Config", f"{debug_mod.shown(config.path)}, {where}")
-        for warning in grading_model_warnings(models):
+        for warning in unknown_model_warnings(models) + grading_model_warnings(models):
             click.echo(f"{'':<24}WARNING: {warning}")
 
     # The API keys for the model and the grading model.
     if model is None:
-        missing.append(f"{API_KEY_ENV['anthropic']} or {API_KEY_ENV['openai']}")
+        if not default_providers(os.environ):  # several set: the Config check already failed
+            missing.append(" or ".join(API_KEY_ENV[provider] for provider in DEFAULT_MODELS))
     else:
         providers = dict.fromkeys(provider_for(name) for name in [model, *models.grading_models])
         needed += [api_key_name(p) for p in providers if api_key_set(p, os.environ)]
@@ -735,6 +768,8 @@ def debug(
         needed += env_names
     if missing:
         report.failed("Variables", _not_set(missing))
+    elif model is None:  # several providers' keys set: the Config check says to pick one
+        report.skipped("Variables", "no model chosen")
     else:
         # No grading model when the agent is a decision model, which the Config check refuses.
         graders = f", grading model {models.graders_shown()}" if models.graders else ""
