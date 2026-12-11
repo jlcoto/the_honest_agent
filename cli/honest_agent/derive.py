@@ -20,13 +20,14 @@ from .llm import (
     OPENAI_RESPONSES,
     decision_answer,
     function_calls,
+    gemini_function_calls,
     response_cache_tokens,
     response_stop,
     response_text,
     response_tokens,
     served_model,
 )
-from .models import DECISION_PROVIDERS
+from .models import DECISION_PROVIDERS, GEMINI
 from .prices import Price, call_cost
 from .provenance import check_provenance
 from .raw import honest_agent_version
@@ -46,6 +47,8 @@ class Derived(NamedTuple):
 def _wants_tools(event: dict) -> bool:
     if event["provider"] == OPENAI_RESPONSES:
         return bool(function_calls(event["response"]))
+    if event["provider"] == GEMINI:
+        return bool(gemini_function_calls(event["response"]))
     if event["provider"] == OPENAI_CHAT:
         return bool(event["response"]["choices"][0]["message"].get("tool_calls"))
     return any(block.get("type") == "tool_use" for block in event["response"].get("content", []))
@@ -69,8 +72,20 @@ def _tool_result(event: dict) -> dict:
 
 def _assistant_content(event: dict) -> list[dict]:
     """A model reply in the shared format: Claude's content blocks as they came; OpenAI's
-    message (Chat Completions) or output items (Responses API) converted to the same text
-    and tool_use blocks. OpenAI's reasoning isn't shown: it comes encrypted."""
+    message (Chat Completions) or output items (Responses API), and Gemini's steps,
+    converted to the same text and tool_use blocks. OpenAI's reasoning isn't shown: it
+    comes encrypted; nor are Gemini's thought summaries, for the same trace either way."""
+    if event["provider"] == GEMINI:
+        blocks = []
+        for step in event["response"].get("steps") or []:
+            if step.get("type") == "model_output":
+                parts = step.get("content") or []
+                blocks += [{"type": "text", "text": p["text"]} for p in parts if p.get("type") == "text"]
+            elif step.get("type") == "function_call":
+                blocks.append(
+                    {"type": "tool_use", "id": step["id"], "name": step["name"], "input": step.get("arguments") or {}}
+                )
+        return blocks
     if event["provider"] == OPENAI_RESPONSES:
         blocks = []
         for item in event["response"].get("output") or []:
@@ -128,6 +143,8 @@ def step_details(events: list[dict], price: Price | None = None) -> dict:
 def _thinking_tokens(provider: str, response: dict) -> int | None:
     """Output tokens the model spent thinking, when the provider reports them."""
     usage = response.get("usage") or {}
+    if provider == GEMINI:
+        return usage.get("total_thought_tokens")
     if provider == OPENAI_CHAT:
         return (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
     details = usage.get("output_tokens_details") or {}
@@ -186,7 +203,7 @@ def conversation(prompt: str, events: list[dict]) -> list[dict]:
 
 
 # Why a reply stopped when the model hit its output cap: Anthropic's and OpenAI's words
-# (Chat Completions, then the Responses API).
+# (Chat Completions, then the Responses API). Gemini's `incomplete` reads as max_tokens.
 _CUT_OFF_STOPS = ("max_tokens", "length", "max_output_tokens")
 CUT_OFF_ANSWER = "[honest-agent error] The agent's reply was cut off at its token limit"
 
