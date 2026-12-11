@@ -34,9 +34,9 @@ from .models import (
     DEFAULT_GRADING_EFFORT,
     DEFAULT_MODELS,
     EFFORTS,
-    KNOWN_PREFIXES,
     PROVIDER_NAMES,
     SeveralKeys,
+    UnknownModel,
     api_key_name,
     api_key_set,
     default_grading_model,
@@ -193,12 +193,16 @@ def _resolve_models(
     from the API key, a stronger judge from the agent's provider, and low grading effort
     (sent only to grading models that take one). grading_model is one model for both
     methods, or (in the config file) one per method; a method it leaves out gets the
-    default. Stops when an effort is set for a model known to reject it, or a decision
-    model would have to extract a value."""
+    default. Stops when a model's name is one honest-agent doesn't recognise, an effort is
+    set for a model known to reject it, or a decision model would have to extract a value."""
     model = _from_layers(ctx, "model", model, layer)
     model_defaulted = not model
     model = model or _default_model()
     grading_model = _from_layers(ctx, "grading_model", grading_model, layer)
+    written = grading_model.values() if isinstance(grading_model, dict) else [grading_model]
+    for name in [model, *written]:
+        if name and not is_known(name):
+            raise click.ClickException(str(UnknownModel(name)))
     grading_defaulted = not grading_model
     graders = {}
     if model:
@@ -287,19 +291,6 @@ def grading_model_warnings(models: Models) -> list[str]:
                 f"no more accurate than the model it grades gives a weaker signal. More in {GRADING_MODEL_DOCS}"
             )
     return warnings
-
-
-def unknown_model_warnings(models: Models) -> list[str]:
-    """A warning per model whose name honest-agent doesn't recognise: it goes to Anthropic,
-    so a typo fails only at the first call."""
-    names = dict.fromkeys(name for name in [models.model, *models.grading_models] if name)
-    prefixes = f"{', '.join(KNOWN_PREFIXES[:-1])} or {KNOWN_PREFIXES[-1]}"
-    return [
-        f"honest-agent doesn't recognise the model {name}, so it sends it to Anthropic. Check the name: "
-        f"supported models start with {prefixes}."
-        for name in names
-        if not is_known(name)
-    ]
 
 
 def _missing_keys(models: Models) -> list[str]:
@@ -590,7 +581,7 @@ def run(
             f"No --grading-model given; using {models.graders_shown()}, "
             f"the default for {PROVIDER_NAMES[provider_for(model)]} agents."
         )
-    for warning in unknown_model_warnings(models) + grading_model_warnings(models):
+    for warning in grading_model_warnings(models):
         click.echo(f"WARNING: {warning}")
     if missing := _missing_keys(models):
         raise click.ClickException(
@@ -724,16 +715,23 @@ def debug(
         models = _resolve_models(ctx, layer, model, grading_model, effort, grading_effort)
     except click.ClickException as exc:
         report.failed("Config", exc.message)
-        # The models as written, so the API key check below can still name their keys.
+        # The models as written, so the API key check below can still name their keys. A
+        # name honest-agent doesn't recognise has no provider, so no key: it's left out.
         try:
             model = _from_layers(ctx, "model", model, layer) or _default_model()
         except click.ClickException:  # several keys set: the Config check says so
+            model = None
+        if model and not is_known(model):
             model = None
         written = _from_layers(ctx, "grading_model", grading_model, layer)
         per_method = written if isinstance(written, dict) else dict.fromkeys(GRADING_METHODS, written)
         # A decision model as the agent has no default grading model.
         default = default_grading_model(model) if model and not is_decision_model(model) else None
-        graders = {m: name for m in GRADING_METHODS if (name := per_method.get(m) or default)} if model else {}
+        graders = (
+            {m: name for m in GRADING_METHODS if (name := per_method.get(m) or default) and is_known(name)}
+            if model
+            else {}
+        )
         models = Models(model, graders, None, None, True, True)
     else:
         model = models.model
@@ -742,7 +740,7 @@ def debug(
         else:
             where = f"target {chosen.name}" if chosen else "no targets"
             report.ok("Config", f"{debug_mod.shown(config.path)}, {where}")
-        for warning in unknown_model_warnings(models) + grading_model_warnings(models):
+        for warning in grading_model_warnings(models):
             click.echo(f"{'':<24}WARNING: {warning}")
 
     # The API keys for the model and the grading model.
@@ -770,8 +768,8 @@ def debug(
         needed += env_names
     if missing:
         report.failed("Variables", _not_set(missing))
-    elif model is None:  # several providers' keys set: the Config check says to pick one
-        report.skipped("Variables", "no model chosen")
+    elif model is None:  # several providers' keys set, or a name it doesn't recognise: see Config
+        report.skipped("Variables", "no model to check")
     else:
         # No grading model when the agent is a decision model, which the Config check refuses.
         graders = f", grading model {models.graders_shown()}" if models.graders else ""
@@ -823,7 +821,7 @@ def debug(
 
 def price_sources(model: str, grading_models: list[str], config: Config | None) -> str:
     """Where each model's price comes from, for `debug`: `claude-haiku-5-5 built-in (as of
-    2026-10-28) · my-proxy-model from honest_agent_config.yml`, or that it has none."""
+    2026-10-28) · claude-new-model from honest_agent_config.yml`, or that it has none."""
     shown = []
     for name in dict.fromkeys([model, *grading_models]):
         _, source = price_for(name, config.prices if config else None)

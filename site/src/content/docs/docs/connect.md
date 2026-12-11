@@ -115,9 +115,9 @@ targets:
   as the agent and as the grading model, GPT-5.6 and GPT-6 included. Nothing is stored at
   OpenAI between steps (`store: false`): each step sends the conversation so far,
   with the model's reasoning as OpenAI returned it, encrypted.
-- **The provider comes from the name:** `gpt-*`, `o3` and similar are OpenAI;
-  `jev-*`, `gemini-decision-*` and `decision:gpt-6-luna` are decision models; anything
-  else is Claude.
+- **The provider comes from the name:** `claude-*` is Anthropic; `gpt-*`, `o3` and
+  similar are OpenAI; `jev-*`, `gemini-decision-*` and `decision:gpt-6-luna` are decision
+  models. `run` stops on any other name, so a typo fails before the first call.
 - **`grading_model`** is the model for grading, for both methods that use one:
   `extract_match` has it pull the value out of the answer, `llm_judge` has it judge the
   answer. `contains` uses none. Without one, honest-agent uses a stronger model from the

@@ -17,7 +17,7 @@ from flags, environment variables or built-in defaults, as before.
         evals_dir: evals_motherduck
         max_tool_steps: 10
     prices:                                               # optional: USD per million tokens
-      my-proxy-model: {input: 3.00, output: 15.00}        # for models the built-in table lacks
+      claude-new-model: {input: 3.00, output: 15.00}        # for models the built-in table lacks
 
 Precedence, per setting: command-line flag > environment variable > this file > built-in
 default (applied in cli.py). Relative paths are resolved from the file's own folder, so a

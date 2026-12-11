@@ -29,26 +29,37 @@ _OPENAI_PREFIXES = ("gpt-", "chatgpt-", "o1", "o3", "o4")
 # gpt-6-luna is both a chat model and the Decisions API's model, so the Decisions one is
 # written with this prefix; plain gpt-6-luna stays the chat model.
 OPENAI_DECISIONS_PREFIX = "decision:"
-# How a name starts says which provider it's from. A name with none of these starts still
-# goes to Anthropic, but it's more often a typo, or a model from a provider honest-agent
-# doesn't support, so it gets a warning (is_known).
+# How a name starts says which provider it's from. A name with none of these starts is a
+# typo, or a model from a provider honest-agent doesn't support, so it stops the run.
 KNOWN_PREFIXES = ("claude-", "jev-", "gemini-decision", OPENAI_DECISIONS_PREFIX, *_OPENAI_PREFIXES)
 # How messages name the providers whose models can be the agent.
 PROVIDER_NAMES = {ANTHROPIC: "Anthropic", OPENAI: "OpenAI"}
 
 
+class UnknownModel(ValueError):
+    """A model name that starts like none of the providers' names."""
+
+    def __init__(self, model: str):
+        prefixes = f"{', '.join(KNOWN_PREFIXES[:-1])} or {KNOWN_PREFIXES[-1]}"
+        super().__init__(f"honest-agent doesn't recognise the model {model}. Supported models start with {prefixes}.")
+
+
 def provider_for(model: str) -> str:
-    """The provider behind a model name: TypeSafe for jev-*, Google for gemini-decision-*,
-    OpenAI's Decisions API for decision:<model>, OpenAI for GPT/o-series names
-    (gpt-5.4-mini, o3, ...), Anthropic otherwise."""
+    """The provider behind a model name: Anthropic for claude-*, TypeSafe for jev-*, Google
+    for gemini-decision-*, OpenAI's Decisions API for decision:<model>, OpenAI for GPT/o-series
+    names (gpt-5.4-mini, o3, ...). Raises UnknownModel for any other name."""
     name = model.lower()
+    if name.startswith("claude-"):
+        return ANTHROPIC
     if name.startswith("jev-"):
         return TYPESAFE
     if name.startswith("gemini-decision"):
         return GOOGLE
     if name.startswith(OPENAI_DECISIONS_PREFIX):
         return OPENAI_DECISIONS
-    return OPENAI if name.startswith(_OPENAI_PREFIXES) else ANTHROPIC
+    if name.startswith(_OPENAI_PREFIXES):
+        return OPENAI
+    raise UnknownModel(model)
 
 
 def is_known(model: str) -> bool:

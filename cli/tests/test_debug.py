@@ -87,7 +87,17 @@ def test_debug_fails_the_config_check_when_two_providers_keys_are_set_and_no_mod
     assert result.exit_code == 1
     lines = _lines(result.output)
     assert lines["Config"].startswith("FAILED   ANTHROPIC_API_KEY and OPENAI_API_KEY are both set")
-    assert lines["Variables"] == "skipped  no model chosen"
+    assert lines["Variables"] == "skipped  no model to check"
+
+
+def test_debug_fails_the_config_check_for_a_model_it_doesnt_recognise(demo_project):
+    result = _debug("--model", "gemini-3-pro")
+
+    assert result.exit_code == 1, result.output
+    lines = _lines(result.output)
+    assert lines["Config"].startswith("FAILED   honest-agent doesn't recognise the model gemini-3-pro.")
+    assert lines["Variables"] == "skipped  no model to check"
+    assert lines["MCP server"] == "OK       honest_agent_demo over stdio, 1 tool"
 
 
 def test_debug_passes_the_config_check_for_a_gpt6_agent(demo_project):
@@ -278,13 +288,13 @@ def test_debug_fails_the_config_check_for_an_effort_the_model_rejects(demo_proje
 def test_debug_says_where_each_models_price_comes_from(demo_project):
     Path("honest_agent_config.yml").write_text(
         Path("honest_agent_config.yml").read_text()
-        + "grading_model: my-proxy-model\nprices:\n  my-proxy-model: {input: 3, output: 15}\n"
+        + "grading_model: claude-new-model\nprices:\n  claude-new-model: {input: 3, output: 15}\n"
     )
     result = _debug("--model", "claude-haiku-5-5")
 
     assert _lines(result.output)["Prices"].endswith(
-        f"claude-haiku-5-5 built-in (as of {PRICES_AS_OF}) · my-proxy-model from honest_agent_config.yml"
+        f"claude-haiku-5-5 built-in (as of {PRICES_AS_OF}) · claude-new-model from honest_agent_config.yml"
     )
 
-    result = _debug("--model", "claude-haiku-5-5", "--grading-model", "my-proxy")
-    assert "my-proxy no price (add it under prices: in honest_agent_config.yml)" in _lines(result.output)["Prices"]
+    result = _debug("--model", "claude-haiku-5-5", "--grading-model", "claude-new")
+    assert "claude-new no price (add it under prices: in honest_agent_config.yml)" in _lines(result.output)["Prices"]

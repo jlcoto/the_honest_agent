@@ -51,23 +51,23 @@ def test_openai_cached_tokens_are_taken_out_of_input_before_pricing():
 def test_a_model_id_with_a_date_gets_its_base_models_price():
     assert price_for("claude-haiku-4-5-20251001") == (BUILT_IN["claude-haiku-4-5"], "built-in")
     assert price_for("GPT-4o-2024-08-06")[0] == BUILT_IN["gpt-4o"]
-    assert price_for("my-proxy-model") == (None, None)
+    assert price_for("claude-new-model") == (None, None)
 
 
 def test_the_config_file_adds_models_and_overrides_the_table():
-    custom = {"my-proxy-model": {"input": 3.0, "output": 15.0}, "Claude-Sonnet-5-5": {"input": 1.8, "output": 9.0}}
+    custom = {"claude-new-model": {"input": 3.0, "output": 15.0}, "Claude-Sonnet-5-5": {"input": 1.8, "output": 9.0}}
 
-    proxy, source = price_for("my-proxy-model", custom)
+    new, source = price_for("claude-new-model", custom)
     assert source == "config"
-    assert proxy == Price(3.0, 15.0, 3.0, 3.0)  # cache prices left out: priced as input
+    assert new == Price(3.0, 15.0, 3.0, 3.0)  # cache prices left out: priced as input
     assert price_for("claude-sonnet-5-5", custom) == (Price(1.8, 9.0, 1.8, 1.8), "config")
     assert price_for("claude-haiku-5-5", custom)[1] == "built-in"
 
 
 def test_prices_in_the_config_file_are_checked(tmp_path: Path):
     path = tmp_path / "honest_agent_config.yml"
-    path.write_text("prices:\n  my-proxy-model: {input: 3, output: 15, cache_read: 0.3}\n")
-    assert load_config(path).prices == {"my-proxy-model": {"input": 3.0, "output": 15.0, "cache_read": 0.3}}
+    path.write_text("prices:\n  claude-new-model: {input: 3, output: 15, cache_read: 0.3}\n")
+    assert load_config(path).prices == {"claude-new-model": {"input": 3.0, "output": 15.0, "cache_read": 0.3}}
 
     for body, message in [
         ("prices:\n  m: {input: 3}\n", "prices.m in honest_agent_config.yml needs output"),
@@ -82,12 +82,14 @@ def test_prices_in_the_config_file_are_checked(tmp_path: Path):
 
 
 def test_a_run_saves_the_prices_of_its_models_and_none_for_a_model_without_one():
-    saved = saved_prices("claude-haiku-5-5", {"extract_match": "my-proxy-model", "llm_judge": "my-proxy-model"}, None)
+    saved = saved_prices(
+        "claude-haiku-5-5", {"extract_match": "claude-new-model", "llm_judge": "claude-new-model"}, None
+    )
 
     assert saved["as_of"] == PRICES_AS_OF
     assert saved["models"]["claude-haiku-5-5"]["input"] == 0.10
     assert saved["models"]["claude-haiku-5-5"]["source"] == "built-in"
-    assert saved["models"]["my-proxy-model"] is None
+    assert saved["models"]["claude-new-model"] is None
 
 
 def _rows(agent, grading):
@@ -101,12 +103,12 @@ def test_the_cost_line_shows_agent_and_grading_apart():
 
 def test_a_model_without_a_price_is_named_never_counted_as_zero():
     rows = _rows([0.008], [None])
-    assert cost_line(rows, "claude-haiku-5-5", "my-proxy-model") == (
-        "Estimated cost: $0.008 for the agent · no price for the grading model my-proxy-model; "
+    assert cost_line(rows, "claude-haiku-5-5", "claude-new-model") == (
+        "Estimated cost: $0.008 for the agent · no price for the grading model claude-new-model; "
         "add it under prices: in honest_agent_config.yml"
     )
-    assert cost_line(_rows([None], [0.01]), "my-proxy-model", "claude-sonnet-5-5").startswith(
-        "Estimated cost: $0.010 for grading · no price for the agent's model my-proxy-model"
+    assert cost_line(_rows([None], [0.01]), "claude-new-model", "claude-sonnet-5-5").startswith(
+        "Estimated cost: $0.010 for grading · no price for the agent's model claude-new-model"
     )
     assert cost_line(_rows([None], [None]), "a", "b") == (
         "Estimated cost: unknown (no prices for a or b); add them under prices: in honest_agent_config.yml"

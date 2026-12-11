@@ -13,8 +13,10 @@ its notes start with what changed and what to do. A patch version (0.1.0 ->
   stops** instead of picking Claude. Choose the agent with `--model`, `HONEST_AGENT_MODEL`
   or `model:` in `honest_agent_config.yml`; `debug` fails its Config check the same way.
   Setups with one key, or with a model set (`init --example` writes one), are unchanged.
-- **A model name honest-agent doesn't recognise gets a warning** in `run` and `debug`.
-  Such a name still goes to Anthropic, so a typo used to fail only at the first call.
+- **A model name honest-agent doesn't recognise stops `run`**, and fails `debug`'s Config
+  check. Such a name used to go to Anthropic, so a typo, or a model from a provider
+  honest-agent doesn't support, failed only at the first call. Supported names start with
+  `claude-`, `gpt-`, `chatgpt-`, `o1`, `o3`, `o4`, `jev-`, `gemini-decision` or `decision:`.
 
 ## v0.6.0 (alpha) — 2026-12-02
 

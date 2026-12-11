@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+import pytest
 from click.testing import CliRunner
 from openai.types.responses import (
     ResponseFunctionToolCall,
@@ -29,7 +30,7 @@ from honest_agent.llm import (
     response_text,
     response_tokens,
 )
-from honest_agent.models import ANTHROPIC, OPENAI, provider_for
+from honest_agent.models import ANTHROPIC, OPENAI, UnknownModel, provider_for
 from honest_agent.openai_agent_runner import OpenAIMCPAgentClient, OpenAIResponsesAgentClient
 from honest_agent.runner import run_apis
 
@@ -37,8 +38,11 @@ from honest_agent.runner import run_apis
 def test_provider_is_inferred_from_the_model_name():
     for model in ["gpt-5.4-mini", "GPT-4o", "o4-mini", "o3", "chatgpt-4o-latest"]:
         assert provider_for(model) == OPENAI, model
-    for model in ["claude-haiku-4-5-20251001", "claude-sonnet-5", "opus"]:
+    for model in ["claude-haiku-4-5-20251001", "claude-sonnet-5", "Claude-Opus-5-5"]:
         assert provider_for(model) == ANTHROPIC, model
+    for model in ["opus", "gemini-3-pro", "cluade-opus-5-5"]:
+        with pytest.raises(UnknownModel, match=f"doesn't recognise the model {model}"):
+            provider_for(model)
 
 
 def _completion(content=None, tool_calls=None, prompt_tokens=10, completion_tokens=5):
@@ -282,19 +286,24 @@ def test_a_model_given_runs_with_two_providers_keys_set(fake_run, in_tmp_dir):
     assert fake_run["model"] == "gpt-5.4-mini"
 
 
-def test_a_model_name_honest_agent_doesnt_know_gets_a_warning(fake_run, in_tmp_dir):
+def test_a_model_name_honest_agent_doesnt_know_stops_the_run(fake_run, in_tmp_dir):
     # Per-method grading models are config-only: on the command line this is one odd name.
     result = _invoke_run(["--grading-model", "llm_judge=jev-1.14.0"], {"ANTHROPIC_API_KEY": "test"})
 
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1
     assert (
-        "WARNING: honest-agent doesn't recognise the model llm_judge=jev-1.14.0, so it sends it to Anthropic."
-        in result.output
+        "Error: honest-agent doesn't recognise the model llm_judge=jev-1.14.0. Supported models start with "
+        "claude-, jev-, gemini-decision, decision:, gpt-, chatgpt-, o1, o3 or o4." in result.output
     )
-    assert "supported models start with claude-, jev-, gemini-decision, decision:, gpt-, chatgpt-, o1, o3 or o4." in (
-        result.output
-    )
-    assert "recognise the model claude-haiku-5-5" not in result.output
+    assert not fake_run
+
+
+def test_an_unknown_agent_model_stops_the_run_before_it_reaches_a_provider(fake_run, in_tmp_dir):
+    result = _invoke_run(["--model", "gemini-3-pro"], {"ANTHROPIC_API_KEY": "test"})
+
+    assert result.exit_code == 1
+    assert "Error: honest-agent doesn't recognise the model gemini-3-pro." in result.output
+    assert not fake_run
 
 
 def test_honest_agent_model_sets_the_default_model(fake_run, in_tmp_dir):
