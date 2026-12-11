@@ -9,6 +9,14 @@ its notes start with what changed and what to do. A patch version (0.1.0 ->
 - **honest-agent now needs Python 3.11 or later** (was 3.10, which is past its end of
   life). On 3.10, install fails: run it on a newer Python (`uv` installs one for you).
   Google's SDK is now always installed, so a Gemini judge works on every supported Python.
+- **With both ANTHROPIC_API_KEY and OPENAI_API_KEY set and no model chosen, `run` now
+  stops** instead of picking Claude. Choose the agent with `--model`, `HONEST_AGENT_MODEL`
+  or `model:` in `honest_agent_config.yml`; `debug` fails its Config check the same way.
+  Setups with one key, or with a model set (`init --example` writes one), are unchanged.
+- **A model name honest-agent doesn't recognise stops `run`**, and fails `debug`'s Config
+  check. Such a name used to go to Anthropic, so a typo, or a model from a provider
+  honest-agent doesn't support, failed only at the first call. Supported names start with
+  `claude-`, `gpt-`, `chatgpt-`, `o1`, `o3`, `o4`, `jev-`, `gemini-decision` or `decision:`.
 
 ## v0.6.0 (alpha) — 2026-12-02
 

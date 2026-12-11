@@ -108,15 +108,16 @@ targets:
 ```
 
 - **`model`** runs the agent. Without one, honest-agent picks a small, cheap model from
-  the key it finds: `claude-haiku-5-5` if `ANTHROPIC_API_KEY` is set, otherwise
-  `gpt-5.4-mini`. It prints which one it chose.
+  the key it finds: `claude-haiku-5-5` if `ANTHROPIC_API_KEY` is set, `gpt-5.4-mini` if
+  `OPENAI_API_KEY` is. It prints which one it chose. With both keys set it doesn't pick:
+  `run` stops and asks you to choose with `--model` or `model:`.
 - **OpenAI models run on the [Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses),**
   as the agent and as the grading model, GPT-5.6 and GPT-6 included. Nothing is stored at
   OpenAI between steps (`store: false`): each step sends the conversation so far,
   with the model's reasoning as OpenAI returned it, encrypted.
-- **The provider comes from the name:** `gpt-*`, `o3` and similar are OpenAI;
-  `jev-*`, `gemini-decision-*` and `decision:gpt-6-luna` are decision models; anything
-  else is Claude.
+- **The provider comes from the name:** `claude-*` is Anthropic; `gpt-*`, `o3` and
+  similar are OpenAI; `jev-*`, `gemini-decision-*` and `decision:gpt-6-luna` are decision
+  models. `run` stops on any other name, so a typo fails before the first call.
 - **`grading_model`** is the model for grading, for both methods that use one:
   `extract_match` has it pull the value out of the answer, `llm_judge` has it judge the
   answer. `contains` uses none. Without one, honest-agent uses a stronger model from the

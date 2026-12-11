@@ -24,7 +24,7 @@ from honest_agent.thresholds import EVAL_ERROR, failing_rows
 SQL = "select count(*) from agent_quiz_demo.public.orders"
 
 
-def test_logs_prints_each_recorded_call_as_stored(tmp_path: Path):
+def test_logs_prints_each_recorded_call_as_stored(tmp_path: Path, in_tmp_dir):
     path = str(tmp_path / "results.duckdb")
     record(
         path,
@@ -609,7 +609,7 @@ def test_a_grading_model_from_a_lower_tier_gets_a_warning(fake_run, in_tmp_dir):
 
 
 def test_tiers_compare_within_a_provider_only():
-    from honest_agent.llm import looks_less_capable
+    from honest_agent.models import looks_less_capable
 
     assert looks_less_capable("claude-sonnet-5-5", "claude-opus-5-5")
     assert looks_less_capable("gpt-6-luna", "gpt-6-astra")

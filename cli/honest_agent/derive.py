@@ -16,7 +16,6 @@ from typing import Any, NamedTuple
 from .eval_loader import EvalDefinition
 from .grading import CUT_OFF_REPLY, Grade, decision_grade, score
 from .llm import (
-    DECISION_PROVIDERS,
     OPENAI_CHAT,
     OPENAI_RESPONSES,
     decision_answer,
@@ -27,6 +26,7 @@ from .llm import (
     response_tokens,
     served_model,
 )
+from .models import DECISION_PROVIDERS
 from .prices import Price, call_cost
 from .provenance import check_provenance
 from .raw import honest_agent_version

@@ -1,10 +1,22 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
 
 import honest_agent.cli as cli_mod
+
+
+@pytest.fixture(autouse=True)
+def _restore_environ():
+    """`honest-agent` loads .env into os.environ (load_dotenv), and a key one test loads
+    would still be set in the next: with two providers' keys and no model, `run` stops.
+    Each test starts from the environment pytest started with."""
+    saved = dict(os.environ)
+    yield
+    os.environ.clear()
+    os.environ.update(saved)
 
 
 @pytest.fixture

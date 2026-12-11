@@ -231,7 +231,7 @@ def example_config_text(provider: str) -> str:
     import shlex
     import sys
 
-    from .llm import DEFAULT_MODELS
+    from .models import DEFAULT_MODELS
 
     model = DEFAULT_MODELS[provider]
     command = f"{shlex.quote(sys.executable)} -m honest_agent.demo_server warehouse.duckdb"

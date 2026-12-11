@@ -91,11 +91,11 @@ prices. Your provider's bill is the real figure.
 - **Each result keeps its cost** at the prices of the day it ran, in the
   `agent_cost_usd` and `grading_cost_usd` columns. A later price change, or a
   `rebuild`, doesn't change it.
-- **A model with no price** is named instead of counted as $0, for example a model behind
-  a proxy or one newer than your honest-agent:
+- **A model with no price** is named instead of counted as $0, for example one newer
+  than your honest-agent:
 
   ```
-  Estimated cost: $0.008 for the agent · no price for the grading model my-proxy-model; add it under prices: in honest_agent_config.yml
+  Estimated cost: $0.008 for the agent · no price for the grading model claude-new-model; add it under prices: in honest_agent_config.yml
   ```
 
 #### Your own prices
@@ -105,7 +105,7 @@ the top level of `honest_agent_config.yml`, in USD per million tokens:
 
 ```yaml
 prices:
-  my-proxy-model:
+  claude-new-model:
     input: 3.00
     output: 15.00
     cache_read: 0.30     # optional; without it, priced as input
@@ -126,7 +126,7 @@ prices:
   each model's price comes from, so a typo shows up before you spend anything:
 
   ```
-  Prices         OK       claude-haiku-5-5 built-in (as of 2026-10-28) · my-proxy-model from honest_agent_config.yml
+  Prices         OK       claude-haiku-5-5 built-in (as of 2026-10-28) · claude-new-model from honest_agent_config.yml
   ```
 
 ### Check first
