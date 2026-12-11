@@ -32,7 +32,7 @@ OPENAI_DECISIONS_PREFIX = "decision:"
 # How a name starts says which provider it's from. A name with none of these starts still
 # goes to Anthropic, but it's more often a typo, or a model from a provider honest-agent
 # doesn't support, so it gets a warning (is_known).
-_KNOWN_PREFIXES = ("claude-", "jev-", "gemini-decision", OPENAI_DECISIONS_PREFIX, *_OPENAI_PREFIXES)
+KNOWN_PREFIXES = ("claude-", "jev-", "gemini-decision", OPENAI_DECISIONS_PREFIX, *_OPENAI_PREFIXES)
 # How messages name the providers whose models can be the agent.
 PROVIDER_NAMES = {ANTHROPIC: "Anthropic", OPENAI: "OpenAI"}
 
@@ -53,7 +53,7 @@ def provider_for(model: str) -> str:
 
 def is_known(model: str) -> bool:
     """Whether `model` starts like a name of a provider honest-agent supports."""
-    return model.lower().startswith(_KNOWN_PREFIXES)
+    return model.lower().startswith(KNOWN_PREFIXES)
 
 
 def is_decision_model(model: str) -> bool:

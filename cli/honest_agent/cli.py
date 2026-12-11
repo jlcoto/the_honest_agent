@@ -34,6 +34,7 @@ from .models import (
     DEFAULT_GRADING_EFFORT,
     DEFAULT_MODELS,
     EFFORTS,
+    KNOWN_PREFIXES,
     PROVIDER_NAMES,
     SeveralKeys,
     api_key_name,
@@ -292,9 +293,10 @@ def unknown_model_warnings(models: Models) -> list[str]:
     """A warning per model whose name honest-agent doesn't recognise: it goes to Anthropic,
     so a typo fails only at the first call."""
     names = dict.fromkeys(name for name in [models.model, *models.grading_models] if name)
+    prefixes = f"{', '.join(KNOWN_PREFIXES[:-1])} or {KNOWN_PREFIXES[-1]}"
     return [
         f"honest-agent doesn't recognise the model {name}, so it sends it to Anthropic. Check the name: "
-        f"supported models start with claude-, gpt-, o1, o3, o4, jev-, gemini-decision or decision:."
+        f"supported models start with {prefixes}."
         for name in names
         if not is_known(name)
     ]

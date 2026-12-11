@@ -291,6 +291,9 @@ def test_a_model_name_honest_agent_doesnt_know_gets_a_warning(fake_run, in_tmp_d
         "WARNING: honest-agent doesn't recognise the model llm_judge=jev-1.14.0, so it sends it to Anthropic."
         in result.output
     )
+    assert "supported models start with claude-, jev-, gemini-decision, decision:, gpt-, chatgpt-, o1, o3 or o4." in (
+        result.output
+    )
     assert "recognise the model claude-haiku-5-5" not in result.output
 
 
