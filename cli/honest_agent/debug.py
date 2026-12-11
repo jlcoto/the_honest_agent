@@ -75,7 +75,7 @@ async def mcp_server(
 
     try:
         return await asyncio.wait_for(connect(), timeout)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         raise RuntimeError(f"No answer from the server within {timeout:g}s.") from None
 
 

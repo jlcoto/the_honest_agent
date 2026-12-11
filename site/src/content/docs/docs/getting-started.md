@@ -10,7 +10,7 @@ agent's own MCP server, and checks each answer for **accuracy** (is it right?) a
 ## What you need
 
 - **[uv](https://docs.astral.sh/uv/getting-started/installation/).** It installs Python
-  for you if needed (honest-agent needs 3.10 or later).
+  for you if needed (honest-agent needs 3.11 or later).
 - **A model API key.** honest-agent plays your agent with an AI model you choose: the
   model reads each question, decides which of your agent's tools to call, and writes the
   answer. Some grading methods use a model too. You pay the model provider for those calls, so you

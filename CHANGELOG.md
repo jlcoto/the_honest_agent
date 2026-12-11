@@ -4,6 +4,12 @@ honest-agent is in alpha: a minor version (0.1 -> 0.2) can break things, and
 its notes start with what changed and what to do. A patch version (0.1.0 ->
 0.1.1) only fixes bugs.
 
+## Unreleased
+
+- **honest-agent now needs Python 3.11 or later** (was 3.10, which is past its end of
+  life). On 3.10, install fails: run it on a newer Python (`uv` installs one for you).
+  Google's SDK is now always installed, so a Gemini judge works on every supported Python.
+
 ## v0.6.0 (alpha) — 2026-12-02
 
 - **`grading_effort` now defaults to `low` for a grading model you choose too**, not only

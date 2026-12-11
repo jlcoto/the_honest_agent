@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,7 +32,6 @@ from .llm import (
     API_KEY_ENV,
     DEFAULT_GRADING_EFFORT,
     EFFORTS,
-    GOOGLE,
     OPENAI,
     api_key_name,
     api_key_set,
@@ -219,11 +217,6 @@ def _resolve_models(
     # set explicitly for such a model stops the run below.
     grading_effort_set = grading_effort is not None
     grading_effort = grading_effort or DEFAULT_GRADING_EFFORT
-    if sys.version_info < (3, 11) and any(provider_for(name) == GOOGLE for name in graders.values()):
-        raise click.ClickException(
-            f"{graders['llm_judge']} needs Python 3.11 or later: Google's SDK for its Decisions API does. "
-            "Run honest-agent on a newer Python, or pick another judge."
-        )
     llm_graders = [name for name in dict.fromkeys(graders.values()) if not is_decision_model(name)]
     checks = [(model, effort, "effort")]
     if grading_effort_set:

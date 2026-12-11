@@ -10,7 +10,7 @@ so re-deriving an unchanged run gives the same rows.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 
 from .eval_loader import EvalDefinition
@@ -394,7 +394,7 @@ def derive_result(con, result_id: str) -> Derived:
         if grading
         else 0.0,
         "status": "graded" if error is None else "error",
-        "derived_at": datetime.now(timezone.utc).strftime(_TIME),
+        "derived_at": datetime.now(UTC).strftime(_TIME),
         "honest_agent_version": honest_agent_version(),
         # -- traces --
         "agent_trace": json.dumps(trace),

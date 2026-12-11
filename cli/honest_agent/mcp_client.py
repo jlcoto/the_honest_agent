@@ -77,9 +77,8 @@ def describe_connection_error(exc: BaseException) -> str:
     """MCP handshake failures typically arrive wrapped in nested
     (Base)ExceptionGroups (anyio task groups) -- unwrap them so the actual
     reason (e.g. an auth error from the server) is visible instead of just
-    "unhandled errors in a TaskGroup". Duck-typed on `.exceptions` rather
-    than `isinstance(exc, BaseExceptionGroup)` since that builtin doesn't
-    exist before Python 3.11, one version above this package's own floor.
+    "unhandled errors in a TaskGroup". Duck-typed on `.exceptions`, so
+    anything shaped like a group unwraps, not only `BaseExceptionGroup`.
     """
     nested = getattr(exc, "exceptions", None)
     if nested:
