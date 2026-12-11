@@ -23,6 +23,10 @@ build/
 # Local project config: copy honest_agent_config.example.yml (holds your own URLs and accounts)
 example_project/honest_agent_config.yml
 
+# The demo project resolves fresh within cli/'s dependency ranges, like a team's install;
+# cli/uv.lock is the lock CI tests against.
+example_project/uv.lock
+
 # wrangler (Cloudflare) local cache: holds the account ID
 .wrangler/
 
