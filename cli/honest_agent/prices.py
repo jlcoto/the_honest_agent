@@ -91,6 +91,15 @@ BUILT_IN: dict[str, Price] = {
     "gpt-4o-mini": Price(0.15, 0.60, 0.075, 0.0),
     "o4-mini": Price(1.10, 4.40, 0.275, 0.0),
     "o3": Price(2.00, 8.00, 0.50, 0.0),
+    # Gemini, from https://aistudio.google.com/docs/pricing as of 2026-12-11. Output includes
+    # thinking. Cache writes aren't reported (llm.response_cache_tokens): free today, billed
+    # 1.25x input on Gemini 4 models from 2027-01-12. The two Flash models double on
+    # 2027-01-01 ($1.50 input, $7.50 output, $0.15 cache read).
+    "gemini-4-carbon": Price(4.00, 20.00, 0.20, 4.00),
+    "gemini-4-neon": Price(3.00, 15.00, 0.15, 3.00),
+    "gemini-4-hydrogen": Price(1.50, 7.50, 0.075, 1.50),
+    "gemini-3.8-flash": Price(0.75, 3.75, 0.075, 0.75),
+    "gemini-3.6-flash": Price(0.75, 3.75, 0.075, 0.75),
     # Decision models: input only, output is free. From https://docs.typesafe.ai/models.md,
     # https://developers.openai.com/api/docs/guides/decisions.md and
     # https://blog.google/innovation-and-ai/technology/developers-tools/gemini-decisions-api/.

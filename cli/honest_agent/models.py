@@ -10,6 +10,7 @@ from collections.abc import Mapping
 
 ANTHROPIC = "anthropic"
 OPENAI = "openai"
+GEMINI = "gemini"
 # Decision models: they answer a yes/no question with a probability, never with text, so
 # they can judge an answer (llm_judge) but not pull a value out of it (extract_match).
 TYPESAFE = "typesafe"
@@ -22,18 +23,19 @@ API_KEY_ENV = {
     TYPESAFE: "TYPESAFE_API_KEY",
     OPENAI_DECISIONS: "OPENAI_API_KEY",
     GOOGLE: "GEMINI_API_KEY",
+    GEMINI: "GEMINI_API_KEY",
 }
 # Google's SDK also reads GOOGLE_API_KEY (and prefers it when both are set).
-_OTHER_KEY_ENV = {GOOGLE: ("GOOGLE_API_KEY",)}
+_OTHER_KEY_ENV = {GOOGLE: ("GOOGLE_API_KEY",), GEMINI: ("GOOGLE_API_KEY",)}
 _OPENAI_PREFIXES = ("gpt-", "chatgpt-", "o1", "o3", "o4")
 # gpt-6-luna is both a chat model and the Decisions API's model, so the Decisions one is
 # written with this prefix; plain gpt-6-luna stays the chat model.
 OPENAI_DECISIONS_PREFIX = "decision:"
 # How a name starts says which provider it's from. A name with none of these starts is a
 # typo, or a model from a provider honest-agent doesn't support, so it stops the run.
-KNOWN_PREFIXES = ("claude-", "jev-", "gemini-decision", OPENAI_DECISIONS_PREFIX, *_OPENAI_PREFIXES)
+KNOWN_PREFIXES = ("claude-", "gemini-", "jev-", OPENAI_DECISIONS_PREFIX, *_OPENAI_PREFIXES)
 # How messages name the providers whose models can be the agent.
-PROVIDER_NAMES = {ANTHROPIC: "Anthropic", OPENAI: "OpenAI"}
+PROVIDER_NAMES = {ANTHROPIC: "Anthropic", OPENAI: "OpenAI", GEMINI: "Google"}
 
 
 class UnknownModel(ValueError):
@@ -45,9 +47,10 @@ class UnknownModel(ValueError):
 
 
 def provider_for(model: str) -> str:
-    """The provider behind a model name: Anthropic for claude-*, TypeSafe for jev-*, Google
-    for gemini-decision-*, OpenAI's Decisions API for decision:<model>, OpenAI for GPT/o-series
-    names (gpt-5.4-mini, o3, ...). Raises UnknownModel for any other name."""
+    """The provider behind a model name: Anthropic for claude-*, TypeSafe for jev-*, Google's
+    Decisions API for gemini-decision-*, Google's Gemini for the other gemini-* names,
+    OpenAI's Decisions API for decision:<model>, OpenAI for GPT/o-series names
+    (gpt-5.4-mini, o3, ...). Raises UnknownModel for any other name."""
     name = model.lower()
     if name.startswith("claude-"):
         return ANTHROPIC
@@ -55,6 +58,8 @@ def provider_for(model: str) -> str:
         return TYPESAFE
     if name.startswith("gemini-decision"):
         return GOOGLE
+    if name.startswith("gemini-"):
+        return GEMINI
     if name.startswith(OPENAI_DECISIONS_PREFIX):
         return OPENAI_DECISIONS
     if name.startswith(_OPENAI_PREFIXES):
@@ -116,15 +121,16 @@ DEFAULT_MODELS = {ANTHROPIC: "claude-haiku-5-5", OPENAI: "gpt-5.4-mini"}
 
 # Used when --grading-model isn't given: a stronger model than the default agent, from the
 # agent's own provider (so one API key is enough). Never the agent's model by default: a
-# model grading its own answers tends to favour them.
+# model grading its own answers tends to favour them. Gemini agents have none yet: no
+# Gemini chat model can grade yet, so their grading model is set by hand.
 DEFAULT_GRADING_MODELS = {ANTHROPIC: "claude-sonnet-5-5", OPENAI: "gpt-6.2-sol"}
 # The default judge's effort: grading against an expected answer needs little thinking.
 DEFAULT_GRADING_EFFORT = "low"
 
 
-def default_grading_model(model: str) -> str:
-    """The default judge for an agent running `model`."""
-    return DEFAULT_GRADING_MODELS[provider_for(model)]
+def default_grading_model(model: str) -> str | None:
+    """The default judge for an agent running `model`; None when its provider has none."""
+    return DEFAULT_GRADING_MODELS.get(provider_for(model))
 
 
 # A rough capability rank by model tier, within one provider, from words in the name. Only
@@ -140,7 +146,7 @@ def tier(model: str) -> int | None:
     """`model`'s tier within its provider (Haiku < Sonnet < Opus; Luna < Sol < Astra), or
     None when the name doesn't say."""
     name = model.lower()
-    return next((rank for word, rank in _TIERS[provider_for(model)] if word in name), None)
+    return next((rank for word, rank in _TIERS.get(provider_for(model), ()) if word in name), None)
 
 
 def looks_less_capable(grading_model: str, model: str) -> bool:

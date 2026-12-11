@@ -84,7 +84,8 @@ request to `main`. Both must pass before a PR can be merged.
 2. Bump `version` in `cli/pyproject.toml`.
 3. Check the prices in `cli/honest_agent/prices.py` against
    [Claude's](https://platform.claude.com/docs/en/about-claude/pricing) and
-   [OpenAI's](https://developers.openai.com/api/docs/pricing) pricing pages, add new
+   [OpenAI's](https://developers.openai.com/api/docs/pricing) and
+   [Google's](https://aistudio.google.com/docs/pricing) pricing pages, add new
    models, and set `PRICES_AS_OF` to the day you checked.
 4. Replace the old tag (e.g. `v0.1.0`) everywhere users copy an install line:
    `grep -rn 'v0\.1\.0' --exclude-dir=node_modules --exclude-dir=.git .`

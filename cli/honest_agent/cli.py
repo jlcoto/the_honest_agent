@@ -34,6 +34,7 @@ from .models import (
     DEFAULT_GRADING_EFFORT,
     DEFAULT_MODELS,
     EFFORTS,
+    GEMINI,
     PROVIDER_NAMES,
     SeveralKeys,
     UnknownModel,
@@ -213,11 +214,22 @@ def _resolve_models(
             )
         chosen = grading_model if isinstance(grading_model, dict) else dict.fromkeys(GRADING_METHODS, grading_model)
         graders = {method: chosen.get(method) or default_grading_model(model) for method in GRADING_METHODS}
+        if unset := [method for method, name in graders.items() if not name]:
+            raise click.ClickException(
+                f"honest-agent has no default grading model for {PROVIDER_NAMES[provider_for(model)]} agents yet. "
+                f"Set one for {' and '.join(unset)} with --grading-model or grading_model: in {CONFIG_FILE_NAME}: "
+                "a Claude or GPT model (llm_judge can also take a decision model)."
+            )
+        if gemini := [name for name in dict.fromkeys(graders.values()) if provider_for(name) == GEMINI]:
+            raise click.ClickException(
+                f"{gemini[0]} can't be the grading model: honest-agent can't grade with Gemini models yet. "
+                "Choose a Claude or GPT model (llm_judge can also take gemini-decision-1)."
+            )
     if graders and is_decision_model(graders["extract_match"]):
         raise click.ClickException(
             f"{graders['extract_match']} is a decision model: it can't extract a value, so it can't grade "
             f"extract_match evals. Set it for llm_judge only, and keep an LLM for extract_match:\n"
-            f"  grading_model:\n    extract_match: {default_grading_model(model)}\n"
+            f"  grading_model:\n    extract_match: {default_grading_model(model) or '<a Claude or GPT model>'}\n"
             f"    llm_judge: {graders['extract_match']}\n(in {CONFIG_FILE_NAME}; --grading-model sets both methods)"
         )
     effort = _effort_value(_from_layers(ctx, "effort", effort, layer), "effort")
@@ -422,9 +434,10 @@ _model_options = _options(
         "--model",
         envvar="HONEST_AGENT_MODEL",
         default=None,
-        help="Model to evaluate (the agent under test): a Claude model, or an OpenAI one (gpt-*, o3, ...). "
-        "Only the API key for its provider is needed. Defaults to claude-haiku-5-5 if only ANTHROPIC_API_KEY is set, "
-        "gpt-5.4-mini if only OPENAI_API_KEY is; with both set, a model must be given.",
+        help="Model to evaluate (the agent under test): a Claude model, an OpenAI one (gpt-*, o3, ...), or a "
+        "Gemini one (gemini-*). Only the API key for its provider is needed. Defaults to claude-haiku-5-5 if only "
+        "ANTHROPIC_API_KEY is set, gpt-5.4-mini if only OPENAI_API_KEY is; with both set, a model must be given. "
+        "A Gemini agent needs a grading model set too.",
     ),
     click.option(
         "--grading-model",

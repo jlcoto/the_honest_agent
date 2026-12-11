@@ -93,8 +93,9 @@ targets:
 
 ## Models
 
-honest-agent works with Anthropic (Claude) and OpenAI (GPT) models. You only need the API key for the
-provider you use: `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. A decision model as the judge of
+honest-agent works with Anthropic (Claude) and OpenAI (GPT) models, and Google's Gemini models as
+the agent. You only need the API key for the provider you use: `ANTHROPIC_API_KEY`,
+`OPENAI_API_KEY`, or `GEMINI_API_KEY` (or `GOOGLE_API_KEY`). A decision model as the judge of
 `llm_judge` evals needs its own provider's key (see
 [Using a decision model as the judge](/docs/writing-evals/#using-a-decision-model-as-the-judge)).
 
@@ -115,9 +116,16 @@ targets:
   as the agent and as the grading model, GPT-5.6 and GPT-6 included. Nothing is stored at
   OpenAI between steps (`store: false`): each step sends the conversation so far,
   with the model's reasoning as OpenAI returned it, encrypted.
+- **Gemini models run on Google's [Interactions API](https://aistudio.google.com/docs/interactions-overview),**
+  as the agent only for now: a Gemini agent needs a `grading_model` from another provider,
+  and there's no default model for a Gemini key yet. Nothing is stored at Google between
+  steps (`store: false`): each step sends the conversation so far, with the model's
+  thoughts as Google returned them. Gemini gets the MCP server's tools as functions, so
+  its tool calls go through honest-agent's read-only check, `tool_timeout` and the record,
+  as Claude's and GPT's do.
 - **The provider comes from the name:** `claude-*` is Anthropic; `gpt-*`, `o3` and
-  similar are OpenAI; `jev-*`, `gemini-decision-*` and `decision:gpt-6-luna` are decision
-  models. `run` stops on any other name, so a typo fails before the first call.
+  similar are OpenAI; `gemini-*` is Google; `jev-*`, `gemini-decision-*` and
+  `decision:gpt-6-luna` are decision models. `run` stops on any other name, so a typo fails before the first call.
 - **`grading_model`** is the model for grading, for both methods that use one:
   `extract_match` has it pull the value out of the answer, `llm_judge` has it judge the
   answer. `contains` uses none. Without one, honest-agent uses a stronger model from the
