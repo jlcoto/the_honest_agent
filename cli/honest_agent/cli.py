@@ -34,7 +34,6 @@ from .models import (
     DEFAULT_GRADING_EFFORT,
     DEFAULT_MODELS,
     EFFORTS,
-    GEMINI,
     PROVIDER_NAMES,
     SeveralKeys,
     UnknownModel,
@@ -214,22 +213,11 @@ def _resolve_models(
             )
         chosen = grading_model if isinstance(grading_model, dict) else dict.fromkeys(GRADING_METHODS, grading_model)
         graders = {method: chosen.get(method) or default_grading_model(model) for method in GRADING_METHODS}
-        if unset := [method for method, name in graders.items() if not name]:
-            raise click.ClickException(
-                f"honest-agent has no default grading model for {PROVIDER_NAMES[provider_for(model)]} agents yet. "
-                f"Set one for {' and '.join(unset)} with --grading-model or grading_model: in {CONFIG_FILE_NAME}: "
-                "a Claude or GPT model (llm_judge can also take a decision model)."
-            )
-        if gemini := [name for name in dict.fromkeys(graders.values()) if provider_for(name) == GEMINI]:
-            raise click.ClickException(
-                f"{gemini[0]} can't be the grading model: honest-agent can't grade with Gemini models yet. "
-                "Choose a Claude or GPT model (llm_judge can also take gemini-decision-1)."
-            )
     if graders and is_decision_model(graders["extract_match"]):
         raise click.ClickException(
             f"{graders['extract_match']} is a decision model: it can't extract a value, so it can't grade "
             f"extract_match evals. Set it for llm_judge only, and keep an LLM for extract_match:\n"
-            f"  grading_model:\n    extract_match: {default_grading_model(model) or '<a Claude or GPT model>'}\n"
+            f"  grading_model:\n    extract_match: {default_grading_model(model)}\n"
             f"    llm_judge: {graders['extract_match']}\n(in {CONFIG_FILE_NAME}; --grading-model sets both methods)"
         )
     effort = _effort_value(_from_layers(ctx, "effort", effort, layer), "effort")
@@ -256,7 +244,7 @@ def _default_model() -> str | None:
     try:
         return default_model(os.environ)
     except SeveralKeys as exc:
-        keys = [API_KEY_ENV[provider] for provider in exc.providers]
+        keys = [api_key_name(provider) for provider in exc.providers]
         raise click.ClickException(
             f"{', '.join(keys[:-1])} and {keys[-1]} are {'both' if len(keys) == 2 else 'all'} set, "
             "so honest-agent won't pick a model for you. "
@@ -436,8 +424,8 @@ _model_options = _options(
         default=None,
         help="Model to evaluate (the agent under test): a Claude model, an OpenAI one (gpt-*, o3, ...), or a "
         "Gemini one (gemini-*). Only the API key for its provider is needed. Defaults to claude-haiku-5-5 if only "
-        "ANTHROPIC_API_KEY is set, gpt-5.4-mini if only OPENAI_API_KEY is; with both set, a model must be given. "
-        "A Gemini agent needs a grading model set too.",
+        "ANTHROPIC_API_KEY is set, gpt-5.4-mini if only OPENAI_API_KEY is, gemini-3.8-flash if only GEMINI_API_KEY "
+        "(or GOOGLE_API_KEY) is; with several set, a model must be given.",
     ),
     click.option(
         "--grading-model",
@@ -445,7 +433,8 @@ _model_options = _options(
         default=None,
         help="Model for grading: it pulls the value out of the answer for extract_match evals and judges "
         "the answer for llm_judge ones (contains needs none). Defaults to a stronger model from the agent's "
-        "provider: claude-sonnet-5-5 for Anthropic agents, gpt-6.2-sol for OpenAI ones. `run` warns when it's the "
+        "provider: claude-sonnet-5-5 for Anthropic agents, gpt-6.2-sol for OpenAI ones, gemini-4-hydrogen for Google "
+        "ones. `run` warns when it's the "
         "agent's own model or looks less capable. Keeping it the same across runs keeps comparisons between "
         "agent models fair. This flag sets both methods; for one model per method, or a decision model "
         "(jev-1.14.0, gemini-decision-1, decision:gpt-6-luna) for llm_judge, set grading_model: in the config file.",
@@ -585,10 +574,11 @@ def run(
     model = models.model
     if model is None:
         raise click.ClickException(
-            "No model API key set. Add ANTHROPIC_API_KEY (Claude) or OPENAI_API_KEY (GPT) to .env, or export it."
+            "No model API key set. Add ANTHROPIC_API_KEY (Claude), OPENAI_API_KEY (GPT) or GEMINI_API_KEY (Gemini) "
+            "to .env, or export it."
         )
     if models.model_defaulted:
-        click.echo(f"No --model given; using {model} ({API_KEY_ENV[provider_for(model)]} is set).")
+        click.echo(f"No --model given; using {model} ({api_key_name(provider_for(model))} is set).")
     if models.grading_defaulted:
         click.echo(
             f"No --grading-model given; using {models.graders_shown()}, "
@@ -936,7 +926,11 @@ def notify(
 @click.option("--mcp-command", default=None, help="The command that starts a local MCP server (--server local).")
 @click.option("--mcp-url", default=None, help="The MCP server's URL (any other --server); it goes into .env.")
 @click.option("--target-name", default=None, help="The target's name. Defaults to the server's name.")
-@click.option("--model-provider", type=click.Choice(list(init_mod.PROVIDERS)), help="anthropic (Claude) or openai.")
+@click.option(
+    "--model-provider",
+    type=click.Choice(list(init_mod.PROVIDERS)),
+    help="anthropic (Claude), openai or google (Gemini).",
+)
 @click.option("--results", type=click.Choice(list(init_mod.RESULTS)), help="Where results live.")
 @click.option("--results-db", default=None, help="The MotherDuck database for results (--results motherduck).")
 @click.option("--no-input", is_flag=True, help="Ask nothing: use the flags given and the defaults.")

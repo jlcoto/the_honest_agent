@@ -110,19 +110,21 @@ targets:
 
 - **`model`** runs the agent. Without one, honest-agent picks a small, cheap model from
   the key it finds: `claude-haiku-5-5` if `ANTHROPIC_API_KEY` is set, `gpt-5.4-mini` if
-  `OPENAI_API_KEY` is. It prints which one it chose. With both keys set it doesn't pick:
+  `OPENAI_API_KEY` is, `gemini-3.8-flash` if `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) is.
+  It prints which one it chose. With more than one of these keys set it doesn't pick:
   `run` stops and asks you to choose with `--model` or `model:`.
 - **OpenAI models run on the [Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses),**
   as the agent and as the grading model, GPT-5.6 and GPT-6 included. Nothing is stored at
   OpenAI between steps (`store: false`): each step sends the conversation so far,
   with the model's reasoning as OpenAI returned it, encrypted.
 - **Gemini models run on Google's [Interactions API](https://aistudio.google.com/docs/interactions-overview),**
-  as the agent only for now: a Gemini agent needs a `grading_model` from another provider,
-  and there's no default model for a Gemini key yet. Nothing is stored at Google between
-  steps (`store: false`): each step sends the conversation so far, with the model's
-  thoughts as Google returned them. Gemini gets the MCP server's tools as functions, so
-  its tool calls go through honest-agent's read-only check, `tool_timeout` and the record,
-  as Claude's and GPT's do.
+  as the agent and as the grading model. Nothing is stored at Google between steps
+  (`store: false`): each step sends the conversation so far, with the model's thoughts as
+  Google returned them. Gemini gets the MCP server's tools as functions, so its tool calls
+  go through honest-agent's read-only check, `tool_timeout` and the record, as Claude's
+  and GPT's do. A key without billing on Google's free tier works, but in our test runs
+  its calls took from 25 seconds to several minutes each; with billing set up, the same
+  calls took 2 to 4 seconds.
 - **The provider comes from the name:** `claude-*` is Anthropic; `gpt-*`, `o3` and
   similar are OpenAI; `gemini-*` is Google; `jev-*`, `gemini-decision-*` and
   `decision:gpt-6-luna` are decision models. `run` stops on any other name, so a typo fails before the first call.
@@ -130,7 +132,7 @@ targets:
   `extract_match` has it pull the value out of the answer, `llm_judge` has it judge the
   answer. `contains` uses none. Without one, honest-agent uses a stronger model from the
   agent's provider: `claude-sonnet-5-5` for a Claude agent, `gpt-6.2-sol` for an OpenAI
-  one. You can change it; [Choosing the grading model](/docs/writing-evals/#choosing-the-grading-model)
+  one, `gemini-4-hydrogen` for a Gemini one. You can change it; [Choosing the grading model](/docs/writing-evals/#choosing-the-grading-model)
   sums up what research says about the choice. In the config file it can also name one
   model per method:
 

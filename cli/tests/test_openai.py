@@ -345,7 +345,7 @@ def test_without_any_api_key_run_says_which_keys_it_accepts(fake_run, in_tmp_dir
     result = _invoke_run([], {})
 
     assert result.exit_code != 0
-    assert "Add ANTHROPIC_API_KEY (Claude) or OPENAI_API_KEY (GPT)" in result.output
+    assert "Add ANTHROPIC_API_KEY (Claude), OPENAI_API_KEY (GPT) or GEMINI_API_KEY (Gemini)" in result.output
 
 
 def test_openai_chat_agent_sends_server_instructions_and_a_cache_key():

@@ -7,7 +7,7 @@ on your machine: no account or server needed, only a model API key.
 ## Run it
 
 1. Put your API key in `.env` (`ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` if you
-   chose OpenAI).
+   chose OpenAI, `GEMINI_API_KEY` if you chose Google).
 2. `honest-agent run`: the agent answers the six questions. With the cheap
    model set in `honest_agent_config.yml`, a run costs a few cents.
 3. `honest-agent report`, then `honest-agent serve`: the results in your

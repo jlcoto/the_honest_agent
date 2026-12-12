@@ -1,6 +1,6 @@
 """The model providers honest-agent can use, for both the agent under test and the
-grader: Anthropic (Claude) or OpenAI (GPT), Google (Gemini) as the agent only, and for
-llm_judge evals also a decision model (TypeSafe's Jev, OpenAI's Decisions API, Google's
+grader: Anthropic (Claude), OpenAI (GPT) or Google (Gemini), and for llm_judge evals
+also a decision model (TypeSafe's Jev, OpenAI's Decisions API, Google's
 Gemini Decisions). The provider is inferred from the model name (models.py), so a run
 only needs the API key for the providers its models come from.
 
@@ -128,6 +128,26 @@ class OpenAIJudge:
             text={"format": {"type": "json_schema", "name": "grade", "strict": True, "schema": schema}},
             store=False,
             **effort_params(OPENAI_RESPONSES, effort),
+        )
+
+
+class GeminiJudge:
+    """Gemini as the judge, on the Interactions API like the Gemini agent; its calls are
+    recorded as GEMINI_INTERACTIONS (record_format)."""
+
+    def __init__(self, client: Any = None):
+        self._client = client or gemini_client()
+
+    async def complete(self, prompt: str, model: str, max_tokens: int, schema: dict, effort: str | None = None) -> Any:
+        # Structured output: the reply's text is JSON that matches `schema`. No output cap,
+        # as for OpenAI: Gemini's counts thought tokens, so a small one can leave the
+        # answer empty. Nothing is kept at Google (`store: false`), as for the agent.
+        return await self._client.interactions.create(
+            model=model,
+            input=prompt,
+            response_format={"type": "text", "mime_type": "application/json", "schema": schema},
+            store=False,
+            **effort_params(GEMINI_INTERACTIONS, effort),
         )
 
 
@@ -349,6 +369,7 @@ def make_judge(provider: str) -> Judge | DecisionJudge:
     judges = {
         ANTHROPIC: AnthropicJudge,
         OPENAI: OpenAIJudge,
+        GEMINI: GeminiJudge,
         TYPESAFE: TypeSafeDecisionJudge,
         OPENAI_DECISIONS: OpenAIDecisionJudge,
         GOOGLE: GeminiDecisionJudge,

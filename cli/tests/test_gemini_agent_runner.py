@@ -18,13 +18,16 @@ from honest_agent.derive import _assistant_content, _thinking_tokens, _wants_too
 from honest_agent.gemini_agent_runner import GeminiAgentClient, InteractionStopped
 from honest_agent.llm import (
     GEMINI_INTERACTIONS,
+    GeminiJudge,
     effort_params,
+    make_judge,
+    record_format,
     response_cache_tokens,
     response_stop,
     response_text,
     response_tokens,
 )
-from honest_agent.models import GEMINI, GOOGLE, provider_for
+from honest_agent.models import GEMINI, GOOGLE, looks_less_capable, provider_for
 from honest_agent.prices import call_cost, price_for
 from honest_agent.runner import run_apis
 
@@ -312,29 +315,75 @@ def test_a_gemini_agent_reads_googles_other_key_too(fake_run, in_tmp_dir):
     assert result.exit_code == 0, result.output
 
 
-def test_a_gemini_agent_without_a_grading_model_stops_the_run(fake_run, in_tmp_dir):
-    result = _invoke_run(["--model", "gemini-3.8-flash"], GEMINI_API_KEY="test")
+def test_a_google_key_alone_runs_gemini_flash_graded_by_gemini_4_hydrogen(fake_run, in_tmp_dir):
+    result = _invoke_run([], GEMINI_API_KEY="test")
+
+    assert result.exit_code == 0, result.output
+    assert fake_run["model"] == "gemini-3.8-flash"
+    assert fake_run["graders"] == {"extract_match": "gemini-4-hydrogen", "llm_judge": "gemini-4-hydrogen"}
+    assert "No --model given; using gemini-3.8-flash (GEMINI_API_KEY (or GOOGLE_API_KEY) is set)." in result.output
+    assert "the default for Google agents" in result.output
+    # Hydrogen ranks above Flash, so the default pair gets no "less capable" warning.
+    assert "WARNING" not in result.output
+
+
+def test_googles_other_key_alone_picks_the_defaults_too(fake_run, in_tmp_dir):
+    result = _invoke_run([], GOOGLE_API_KEY="test")
+
+    assert result.exit_code == 0, result.output
+    assert fake_run["model"] == "gemini-3.8-flash"
+
+
+def test_a_google_key_with_another_providers_key_and_no_model_stops_the_run(fake_run, in_tmp_dir):
+    result = _invoke_run([], GEMINI_API_KEY="test", OPENAI_API_KEY="test")
 
     assert result.exit_code == 1
-    assert (
-        "honest-agent has no default grading model for Google agents yet. Set one for extract_match and "
-        "llm_judge with --grading-model" in result.output
-    )
+    assert "OPENAI_API_KEY and GEMINI_API_KEY (or GOOGLE_API_KEY) are both set" in result.output
     assert not fake_run
 
 
-def test_a_gemini_model_cant_grade_yet(fake_run, in_tmp_dir):
+def test_a_gemini_model_can_grade_another_providers_agent(fake_run, in_tmp_dir):
     result = _invoke_run(
         ["--model", "claude-haiku-5-5", "--grading-model", "gemini-4-hydrogen"],
         ANTHROPIC_API_KEY="test",
         GEMINI_API_KEY="test",
     )
 
-    assert result.exit_code == 1
-    assert "gemini-4-hydrogen can't be the grading model: honest-agent can't grade with Gemini models yet." in (
-        result.output
+    assert result.exit_code == 0, result.output
+    assert fake_run["graders"]["llm_judge"] == "gemini-4-hydrogen"
+
+
+def test_a_less_capable_gemini_judge_gets_the_warning():
+    assert looks_less_capable("gemini-3.8-flash", "gemini-4-carbon")
+    assert looks_less_capable("gemini-4-hydrogen", "gemini-4-neon")
+    assert not looks_less_capable("gemini-4-hydrogen", "gemini-3.8-flash")
+    assert looks_less_capable("gemini-3.1-flash-lite", "gemini-3.8-flash")
+
+
+def test_the_gemini_judge_asks_for_json_matching_the_schema_and_stores_nothing(monkeypatch):
+    reply = _interaction(_output('{"score": 1.0, "reason": "Right."}'))
+    gemini = _FakeInteractions([reply])
+    schema = {"type": "object", "properties": {"score": {"type": "number"}}, "required": ["score"]}
+
+    response = asyncio.run(
+        GeminiJudge(NS(interactions=gemini)).complete(
+            "Grade this.", model="gemini-4-hydrogen", max_tokens=1024, schema=schema, effort="low"
+        )
     )
-    assert not fake_run
+
+    (call,) = gemini.calls
+    assert call == {
+        "model": "gemini-4-hydrogen",
+        "input": "Grade this.",
+        "response_format": {"type": "text", "mime_type": "application/json", "schema": schema},
+        "store": False,
+        "generation_config": {"thinking_level": "low"},
+    }
+    recorded = to_jsonable(response)
+    assert json.loads(response_text(GEMINI_INTERACTIONS, recorded)) == {"score": 1.0, "reason": "Right."}
+    monkeypatch.setenv("GEMINI_API_KEY", "test")  # the client is built, never called
+    assert isinstance(make_judge(GEMINI), GeminiJudge)
+    assert record_format("gemini-4-hydrogen") == GEMINI_INTERACTIONS
 
 
 def test_a_gemini_agent_without_its_key_names_it(fake_run, in_tmp_dir):

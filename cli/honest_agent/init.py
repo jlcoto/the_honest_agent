@@ -47,7 +47,12 @@ SERVERS = {  # menu order: hosted servers first, as most agents use one
     "url": ("another URL", "agent", None, "https://..."),
     "local": ("a local command", "local", None, None),
 }
-PROVIDERS = {"anthropic": ("Anthropic (Claude)", "ANTHROPIC_API_KEY"), "openai": ("OpenAI", "OPENAI_API_KEY")}
+# Keyed by company name, like the API keys: `google`, whose chat models are models.py's GEMINI.
+PROVIDERS = {
+    "anthropic": ("Anthropic (Claude)", "ANTHROPIC_API_KEY"),
+    "openai": ("OpenAI", "OPENAI_API_KEY"),
+    "google": ("Google (Gemini)", "GEMINI_API_KEY"),
+}
 RESULTS = {"local": "here, a local file", "motherduck": "MotherDuck", "s3": "a file in S3"}
 RESULTS_TOKEN_ENV = "HONEST_AGENT_RESULTS_TOKEN"
 
@@ -231,9 +236,9 @@ def example_config_text(provider: str) -> str:
     import shlex
     import sys
 
-    from .models import DEFAULT_MODELS
+    from .models import DEFAULT_MODELS, GEMINI
 
-    model = DEFAULT_MODELS[provider]
+    model = DEFAULT_MODELS[GEMINI if provider == "google" else provider]
     command = f"{shlex.quote(sys.executable)} -m honest_agent.demo_server warehouse.duckdb"
     return (
         "\n".join(
