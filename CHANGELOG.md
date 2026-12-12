@@ -6,17 +6,19 @@ its notes start with what changed and what to do. A patch version (0.1.0 ->
 
 ## Unreleased
 
-- **Gemini models can be the agent** (`--model gemini-3.8-flash`, with `GEMINI_API_KEY`
-  or `GOOGLE_API_KEY`), on Google's Interactions API with nothing stored at Google. Its
-  tools are the MCP server's, run by honest-agent like Claude's and GPT's, so the
-  read-only check, `tool_timeout` and the trace all apply. For now a Gemini agent needs a
-  grading model from another provider, and a Google key alone picks no default model.
-  Built-in prices for Gemini 4 (Carbon, Neon, Hydrogen) and Gemini 3.8 and 3.6 Flash.
+- **Gemini models can be the agent and the grading model** (with `GEMINI_API_KEY` or
+  `GOOGLE_API_KEY`), on Google's Interactions API with nothing stored at Google. The
+  agent's tools are the MCP server's, run by honest-agent like Claude's and GPT's, so the
+  read-only check, `tool_timeout` and the trace all apply. With only a Google key,
+  `gemini-3.8-flash` runs the agent and `gemini-4-hydrogen` grades it; `init` offers
+  Google too (`--model-provider google`). Built-in prices for Gemini 4 (Carbon, Neon,
+  Hydrogen) and Gemini 3.8 and 3.6 Flash. A key without billing works, but was very slow
+  in our tests.
 - **honest-agent now needs Python 3.11 or later** (was 3.10, which is past its end of
   life). On 3.10, install fails: run it on a newer Python (`uv` installs one for you).
   Google's SDK is now always installed, so a Gemini judge works on every supported Python.
-- **With both ANTHROPIC_API_KEY and OPENAI_API_KEY set and no model chosen, `run` now
-  stops** instead of picking Claude. Choose the agent with `--model`, `HONEST_AGENT_MODEL`
+- **With more than one model provider's key set (ANTHROPIC_API_KEY, OPENAI_API_KEY,
+  GEMINI_API_KEY) and no model chosen, `run` now stops** instead of picking Claude. Choose the agent with `--model`, `HONEST_AGENT_MODEL`
   or `model:` in `honest_agent_config.yml`; `debug` fails its Config check the same way.
   Setups with one key, or with a model set (`init --example` writes one), are unchanged.
 - **A model name honest-agent doesn't recognise stops `run`**, and fails `debug`'s Config

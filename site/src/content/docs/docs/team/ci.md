@@ -116,7 +116,7 @@ needs a real terminal; without one, read the value from `.env`:
 
 | Name | What |
 |---|---|
-| `ANTHROPIC_API_KEY` | the model's API key (or `OPENAI_API_KEY`) |
+| `ANTHROPIC_API_KEY` | the model's API key (or `OPENAI_API_KEY`, `GEMINI_API_KEY`) |
 | your target's token | the variable your target's `bearer_token_env` names, read-only; add any `mcp_env` variables too |
 | `CLOUDFLARE_API_TOKEN` | the deploy token from step 2 |
 | `SLACK_WEBHOOK_URL` | the Slack webhook |

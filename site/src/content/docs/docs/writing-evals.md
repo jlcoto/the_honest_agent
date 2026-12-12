@@ -224,6 +224,7 @@ enough:
 |---|---|---|
 | Anthropic | `claude-haiku-5-5` | `claude-sonnet-5-5`, at low effort |
 | OpenAI | `gpt-5.4-mini` | `gpt-6.2-sol`, at low effort |
+| Google | `gemini-3.8-flash` | `gemini-4-hydrogen`, at low effort |
 
 You can change both with `model` and `grading_model` (see [Models](/docs/connect/#models)).
 The choice is yours. Two findings are worth knowing when you make it:

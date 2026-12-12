@@ -15,9 +15,10 @@ agent's own MCP server, and checks each answer for **accuracy** (is it right?) a
   model reads each question, decides which of your agent's tools to call, and writes the
   answer. Some grading methods use a model too. You pay the model provider for those calls, so you
   need an API key: `ANTHROPIC_API_KEY` for Claude
-  ([console.anthropic.com](https://console.anthropic.com)) or `OPENAI_API_KEY` for GPT
-  ([platform.openai.com](https://platform.openai.com/api-keys)). These are API keys,
-  separate from a claude.ai or ChatGPT subscription.
+  ([console.anthropic.com](https://console.anthropic.com)), `OPENAI_API_KEY` for GPT
+  ([platform.openai.com](https://platform.openai.com/api-keys)) or `GEMINI_API_KEY` for
+  Gemini ([aistudio.google.com](https://aistudio.google.com/apikey)). These are API keys,
+  separate from a claude.ai, ChatGPT or Gemini subscription.
 - **Your agent's MCP server:** its URL and a token, or the command that starts it
   locally. To try honest-agent before connecting it, the [example](#2-try-the-example-optional)
   brings its own demo agent and sample database. It shows how honest-agent works, not how
@@ -133,7 +134,7 @@ fill in yourself.
 `init` wrote the variable names your setup needs. Add the values:
 
 ```bash
-ANTHROPIC_API_KEY=...        # or OPENAI_API_KEY=...
+ANTHROPIC_API_KEY=...        # or OPENAI_API_KEY=... or GEMINI_API_KEY=...
 SNOWFLAKE_MCP_URL=...        # your MCP server's URL
 SNOWFLAKE_MCP_TOKEN=...      # its token
 ```

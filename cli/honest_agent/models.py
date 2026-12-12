@@ -116,21 +116,20 @@ def effort_unsupported(model: str) -> bool:
 
 
 # Used when --model isn't given: a small, cheap model from whichever provider has a key.
-DEFAULT_MODELS = {ANTHROPIC: "claude-haiku-5-5", OPENAI: "gpt-5.4-mini"}
+DEFAULT_MODELS = {ANTHROPIC: "claude-haiku-5-5", OPENAI: "gpt-5.4-mini", GEMINI: "gemini-3.8-flash"}
 
 
 # Used when --grading-model isn't given: a stronger model than the default agent, from the
 # agent's own provider (so one API key is enough). Never the agent's model by default: a
-# model grading its own answers tends to favour them. Gemini agents have none yet: no
-# Gemini chat model can grade yet, so their grading model is set by hand.
-DEFAULT_GRADING_MODELS = {ANTHROPIC: "claude-sonnet-5-5", OPENAI: "gpt-6.2-sol"}
+# model grading its own answers tends to favour them.
+DEFAULT_GRADING_MODELS = {ANTHROPIC: "claude-sonnet-5-5", OPENAI: "gpt-6.2-sol", GEMINI: "gemini-4-hydrogen"}
 # The default judge's effort: grading against an expected answer needs little thinking.
 DEFAULT_GRADING_EFFORT = "low"
 
 
-def default_grading_model(model: str) -> str | None:
-    """The default judge for an agent running `model`; None when its provider has none."""
-    return DEFAULT_GRADING_MODELS.get(provider_for(model))
+def default_grading_model(model: str) -> str:
+    """The default judge for an agent running `model`."""
+    return DEFAULT_GRADING_MODELS[provider_for(model)]
 
 
 # A rough capability rank by model tier, within one provider, from words in the name. Only
@@ -139,6 +138,9 @@ def default_grading_model(model: str) -> str | None:
 _TIERS = {
     ANTHROPIC: (("haiku", 1), ("sonnet", 2), ("opus", 3), ("fable", 4), ("mythos", 4)),
     OPENAI: (("nano", 0), ("mini", 1), ("luna", 1), ("sol", 2), ("astra", 3)),
+    # Google doesn't rank Gemini 4's models; by price, Hydrogen < Neon < Carbon, all above
+    # the Flash ones. flash-lite comes before flash: the first word found wins.
+    GEMINI: (("flash-lite", 0), ("flash", 1), ("pro", 2), ("hydrogen", 2), ("neon", 3), ("carbon", 4)),
 }
 
 
@@ -146,7 +148,7 @@ def tier(model: str) -> int | None:
     """`model`'s tier within its provider (Haiku < Sonnet < Opus; Luna < Sol < Astra), or
     None when the name doesn't say."""
     name = model.lower()
-    return next((rank for word, rank in _TIERS.get(provider_for(model), ()) if word in name), None)
+    return next((rank for word, rank in _TIERS[provider_for(model)] if word in name), None)
 
 
 def looks_less_capable(grading_model: str, model: str) -> bool:
@@ -168,7 +170,7 @@ class SeveralKeys(Exception):
 
 def default_providers(environ: Mapping[str, str]) -> list[str]:
     """The providers with a default model whose API key is set."""
-    return [provider for provider in DEFAULT_MODELS if environ.get(API_KEY_ENV[provider])]
+    return [provider for provider in DEFAULT_MODELS if api_key_set(provider, environ)]
 
 
 def default_model(environ: Mapping[str, str]) -> str | None:
