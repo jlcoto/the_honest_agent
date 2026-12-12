@@ -17,8 +17,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .agent_runner import AgentClient
-from .llm import effort_params, gemini_client
-from .models import GEMINI
+from .llm import GEMINI_INTERACTIONS, MCP_TOOL, effort_params, gemini_client
 
 if TYPE_CHECKING:
     from .raw import EvalRecorder
@@ -82,7 +81,7 @@ class GeminiAgentClient(AgentClient):
         self._optional: dict = {"system_instruction": instructions} if instructions else {}
         # Unset: nothing is sent, and the model runs at its own default thinking level.
         self._effort = effort
-        self._optional |= effort_params(GEMINI, effort)
+        self._optional |= effort_params(GEMINI_INTERACTIONS, effort)
 
     async def run(self, prompt: str, record: EvalRecorder) -> None:
         steps: list[dict] = [{"type": "user_input", "content": [{"type": "text", "text": prompt}]}]
@@ -101,7 +100,7 @@ class GeminiAgentClient(AgentClient):
                 request["effort"] = self._effort
             response = await record.call(
                 "model_call",
-                GEMINI,
+                GEMINI_INTERACTIONS,
                 request,
                 self._gemini.interactions.create(
                     model=self._model, input=steps, tools=self._tools, store=False, **self._optional
@@ -122,7 +121,7 @@ class GeminiAgentClient(AgentClient):
                 arguments = call.arguments or {}
                 result = await record.call(
                     "tool_call",
-                    "mcp",
+                    MCP_TOOL,
                     {"tool_use_id": call.id, "name": call.name, "arguments": arguments},
                     self._mcp.call_tool(call.name, arguments),
                 )

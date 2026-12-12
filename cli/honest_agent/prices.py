@@ -146,10 +146,10 @@ def price_for(model: str, custom: Mapping[str, Mapping] | None = None) -> tuple[
     return None, None
 
 
-def call_cost(price: Price, provider: str, response: dict) -> float:
+def call_cost(price: Price, fmt: str, response: dict) -> float:
     """USD for one recorded model call."""
-    prompt, output = response_tokens(provider, response)  # prompt counts cached tokens too
-    read, written = response_cache_tokens(provider, response)
+    prompt, output = response_tokens(fmt, response)  # prompt counts cached tokens too
+    read, written = response_cache_tokens(fmt, response)
     if price.long_above is not None and price.long is not None and prompt > price.long_above:
         price = price.long
     uncached = max(prompt - read - written, 0)

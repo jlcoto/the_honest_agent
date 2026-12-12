@@ -16,7 +16,14 @@ from honest_agent.agent_runner import to_jsonable
 from honest_agent.cli import main
 from honest_agent.derive import _assistant_content, _thinking_tokens, _wants_tools, cut_off
 from honest_agent.gemini_agent_runner import GeminiAgentClient, InteractionStopped
-from honest_agent.llm import effort_params, response_cache_tokens, response_stop, response_text, response_tokens
+from honest_agent.llm import (
+    GEMINI_INTERACTIONS,
+    effort_params,
+    response_cache_tokens,
+    response_stop,
+    response_text,
+    response_tokens,
+)
 from honest_agent.models import GEMINI, GOOGLE, provider_for
 from honest_agent.prices import call_cost, price_for
 from honest_agent.runner import run_apis
@@ -178,7 +185,7 @@ def test_gemini_agent_sends_effort_as_thinking_level_only_when_set():
     recorder, _, gemini = _run(_interaction(_output("2297")))
     assert "generation_config" not in gemini.calls[0]  # the model's own default
     assert "effort" not in recorder.calls[0][2]
-    assert effort_params(GEMINI, None) == {}
+    assert effort_params(GEMINI_INTERACTIONS, None) == {}
 
 
 def test_gemini_agent_sends_server_instructions_as_the_system_instruction():
@@ -235,13 +242,13 @@ def _recorded(*steps, status="completed", **fields) -> dict:
 
 def test_a_recorded_gemini_reply_reads_like_the_others():
     answered = _recorded(_thought("c2ln"), _output("It was "), _output("2297."))
-    assert response_text(GEMINI, answered) == "It was 2297."
-    assert response_stop(GEMINI, answered) == "end_turn"
+    assert response_text(GEMINI_INTERACTIONS, answered) == "It was 2297."
+    assert response_stop(GEMINI_INTERACTIONS, answered) == "end_turn"
     assert not _wants_tools({"provider": GEMINI, "response": answered})
 
     asked = _recorded(_thought("c2ln"), _call("c1", "select 1"), status="requires_action")
-    assert response_text(GEMINI, asked) == ""
-    assert response_stop(GEMINI, asked) == "tool_use"
+    assert response_text(GEMINI_INTERACTIONS, asked) == ""
+    assert response_stop(GEMINI_INTERACTIONS, asked) == "tool_use"
     assert _wants_tools({"provider": GEMINI, "response": asked})
     assert _assistant_content({"provider": GEMINI, "response": asked}) == [
         {"type": "tool_use", "id": "c1", "name": "execute_query", "input": {"sql": "select 1"}}
@@ -249,7 +256,7 @@ def test_a_recorded_gemini_reply_reads_like_the_others():
 
     # Cut off at the token limit: that wins over the tool call in it, and reads as one.
     cut = _recorded(_call("c1", "sel"), status="incomplete")
-    assert response_stop(GEMINI, cut) == "max_tokens"
+    assert response_stop(GEMINI_INTERACTIONS, cut) == "max_tokens"
     assert cut_off({"provider": GEMINI, "response": cut})
 
 
@@ -259,13 +266,15 @@ def test_gemini_thinking_counts_as_output_and_cached_tokens_are_priced_as_reads(
     )
     response = _recorded(_output("2297"), usage=usage)
 
-    assert response_tokens(GEMINI, response) == (10_000, 1_000)
-    assert response_cache_tokens(GEMINI, response) == (4_000, 0)
+    assert response_tokens(GEMINI_INTERACTIONS, response) == (10_000, 1_000)
+    assert response_cache_tokens(GEMINI_INTERACTIONS, response) == (4_000, 0)
     assert _thinking_tokens(GEMINI, response) == 800
     price, source = price_for("gemini-3.8-flash")
     assert source == "built-in"
     # 6,000 uncached input at $0.75, 4,000 cached at $0.075, 1,000 output at $3.75 per million.
-    assert call_cost(price, GEMINI, response) == pytest.approx((6_000 * 0.75 + 4_000 * 0.075 + 1_000 * 3.75) / 1e6)
+    assert call_cost(price, GEMINI_INTERACTIONS, response) == pytest.approx(
+        (6_000 * 0.75 + 4_000 * 0.075 + 1_000 * 3.75) / 1e6
+    )
 
 
 def _invoke_run(args, **env):

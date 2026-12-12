@@ -18,13 +18,16 @@ from openai.types.responses import (
 
 from honest_agent.agent_runner import to_jsonable
 from honest_agent.cli import main
+from honest_agent.derive import _assistant_content
 from honest_agent.grading import GRADING_SCHEMAS
 from honest_agent.llm import (
+    ANTHROPIC_MESSAGES,
     OPENAI_CHAT,
     OPENAI_RESPONSES,
     OpenAIJudge,
+    UnknownFormat,
     provider_error,
-    recorded_provider,
+    record_format,
     response_cache_tokens,
     response_stop,
     response_text,
@@ -95,7 +98,7 @@ def test_the_openai_judge_returns_the_response_as_is_and_it_reads_back():
     assert response_text(OPENAI_RESPONSES, recorded) == '{"score": 1.0}'
     assert response_tokens(OPENAI_RESPONSES, recorded) == (30, 8)
     assert response_stop(OPENAI_RESPONSES, recorded) == "end_turn"
-    assert response_tokens(ANTHROPIC, {"usage": {"input_tokens": 12, "output_tokens": 3}}) == (12, 3)
+    assert response_tokens(ANTHROPIC_MESSAGES, {"usage": {"input_tokens": 12, "output_tokens": 3}}) == (12, 3)
 
 
 def test_an_old_chat_completions_grading_reply_still_reads():
@@ -120,9 +123,34 @@ def test_a_run_saves_the_api_of_its_agent_and_each_grading_model():
 
 
 def test_grading_calls_are_recorded_under_the_api_they_go_to():
-    assert recorded_provider("gpt-6.1-sol") == OPENAI_RESPONSES
-    assert recorded_provider("claude-sonnet-5-5") == ANTHROPIC
-    assert recorded_provider("decision:gpt-6-luna") == "openai_decisions"
+    assert record_format("gpt-6.1-sol") == OPENAI_RESPONSES
+    assert record_format("claude-sonnet-5-5") == ANTHROPIC_MESSAGES
+    assert record_format("decision:gpt-6-luna") == "openai_decisions"
+
+
+def test_every_provider_records_in_a_format_with_the_values_stored_runs_hold():
+    # The values are in stored runs, so they never change.
+    assert {model: record_format(model) for model in ["claude-haiku-5-5", "gpt-6-luna", "gemini-3.8-flash"]} == {
+        "claude-haiku-5-5": "anthropic",
+        "gpt-6-luna": "openai_responses",
+        "gemini-3.8-flash": "gemini",
+    }
+    assert [record_format(m) for m in ["jev-1.14.0", "decision:gpt-6-luna", "gemini-decision-1"]] == [
+        "typesafe",
+        "openai_decisions",
+        "google",
+    ]
+    assert OPENAI_CHAT == "openai"
+
+
+def test_a_record_format_no_reader_knows_raises_instead_of_reading_as_claudes():
+    # Before, any unknown format read as Anthropic's: empty text, zero tokens.
+    claude_shaped = {"content": [{"type": "text", "text": "2297"}], "usage": {"input_tokens": 1, "output_tokens": 1}}
+    for reader in (response_text, response_tokens, response_cache_tokens, response_stop):
+        with pytest.raises(UnknownFormat, match="can't read calls recorded as 'mistral'"):
+            reader("mistral", claude_shaped)
+    with pytest.raises(UnknownFormat):
+        _assistant_content({"provider": "mistral", "response": claude_shaped})
 
 
 class _FakeMCP:
@@ -352,8 +380,8 @@ def test_input_tokens_count_cached_ones_and_the_cache_split_is_kept():
             "output_tokens": 50,
         }
     }
-    assert response_tokens(ANTHROPIC, anthropic_usage) == (16100, 50)
-    assert response_cache_tokens(ANTHROPIC, anthropic_usage) == (14000, 2000)
+    assert response_tokens(ANTHROPIC_MESSAGES, anthropic_usage) == (16100, 50)
+    assert response_cache_tokens(ANTHROPIC_MESSAGES, anthropic_usage) == (14000, 2000)
     openai_usage = {
         "usage": {"prompt_tokens": 16100, "completion_tokens": 50, "prompt_tokens_details": {"cached_tokens": 14000}}
     }
@@ -370,7 +398,7 @@ def test_input_tokens_count_cached_ones_and_the_cache_split_is_kept():
     }
     assert response_tokens(OPENAI_RESPONSES, responses_usage) == (16100, 50)
     assert response_cache_tokens(OPENAI_RESPONSES, responses_usage) == (14000, 0)
-    assert response_cache_tokens(ANTHROPIC, {"usage": {"input_tokens": 1, "output_tokens": 1}}) == (0, 0)
+    assert response_cache_tokens(ANTHROPIC_MESSAGES, {"usage": {"input_tokens": 1, "output_tokens": 1}}) == (0, 0)
 
 
 def test_the_openai_judge_sends_its_effort_under_reasoning():

@@ -16,7 +16,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from .agent_runner import AgentClient
-from .llm import OPENAI_CHAT, OPENAI_RESPONSES, effort_params, openai_client
+from .llm import MCP_TOOL, OPENAI_CHAT, OPENAI_RESPONSES, effort_params, openai_client
 
 if TYPE_CHECKING:
     from .raw import EvalRecorder
@@ -117,7 +117,7 @@ class OpenAIResponsesAgentClient(AgentClient):
                 arguments = json.loads(call.arguments or "{}")
                 result = await record.call(
                     "tool_call",
-                    "mcp",
+                    MCP_TOOL,
                     {"tool_use_id": call.call_id, "name": call.name, "arguments": arguments},
                     self._mcp.call_tool(call.name, arguments),
                 )
@@ -205,7 +205,7 @@ class OpenAIMCPAgentClient(AgentClient):
                 arguments = json.loads(call.function.arguments or "{}")
                 result = await record.call(
                     "tool_call",
-                    "mcp",
+                    MCP_TOOL,
                     {"tool_use_id": call.id, "name": call.function.name, "arguments": arguments},
                     self._mcp.call_tool(call.function.name, arguments),
                 )

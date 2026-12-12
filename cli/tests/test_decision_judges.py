@@ -21,6 +21,9 @@ from honest_agent.cli import main
 from honest_agent.config_file import ConfigError, load_config
 from honest_agent.grading import DECISION_QUESTION, NOT_GRADED, decision_grade, judge_state
 from honest_agent.llm import (
+    GOOGLE_DECISIONS,
+    OPENAI_DECISIONS_API,
+    TYPESAFE_DECISIONS,
     GeminiDecisionJudge,
     OpenAIDecisionJudge,
     TypeSafeDecisionJudge,
@@ -163,22 +166,22 @@ def test_each_adapter_asks_one_yes_no_question_about_the_state():
 
 
 def test_each_providers_answer_tokens_and_model_are_read_from_its_own_response():
-    assert decision_answer(TYPESAFE, TYPESAFE_RESPONSE) == (0.85, None)
-    assert decision_answer(OPENAI_DECISIONS, OPENAI_RESPONSE) == (0.32, None)
-    assert decision_answer(GOOGLE, GOOGLE_RESPONSE) == (0.99, 0.9)
+    assert decision_answer(TYPESAFE_DECISIONS, TYPESAFE_RESPONSE) == (0.85, None)
+    assert decision_answer(OPENAI_DECISIONS_API, OPENAI_RESPONSE) == (0.32, None)
+    assert decision_answer(GOOGLE_DECISIONS, GOOGLE_RESPONSE) == (0.99, 0.9)
     assert [response_tokens(p, r) for p, r in [(TYPESAFE, TYPESAFE_RESPONSE), (GOOGLE, GOOGLE_RESPONSE)]] == [
         (120, 0),
         (140, 0),
     ]
-    assert served_model(TYPESAFE, TYPESAFE_RESPONSE) == "jev-1.14.0"
+    assert served_model(TYPESAFE_DECISIONS, TYPESAFE_RESPONSE) == "jev-1.14.0"
     # OpenAI names the model without our prefix; the report compares it with the config's name.
-    assert served_model(OPENAI_DECISIONS, OPENAI_RESPONSE) == "decision:gpt-6-luna"
-    assert served_model(GOOGLE, GOOGLE_RESPONSE) is None  # Google's response doesn't name it
+    assert served_model(OPENAI_DECISIONS_API, OPENAI_RESPONSE) == "decision:gpt-6-luna"
+    assert served_model(GOOGLE_DECISIONS, GOOGLE_RESPONSE) is None  # Google's response doesn't name it
 
 
 def test_a_refused_question_has_no_answer():
     refused = {"answers": [{"type": "refusal", "name": "correct"}], "model": "gpt-6-luna", "usage": {}}
-    assert decision_answer(OPENAI_DECISIONS, refused) == (None, None)
+    assert decision_answer(OPENAI_DECISIONS_API, refused) == (None, None)
 
 
 def test_p_yes_passes_at_min_score_and_is_kept_as_the_confidence():

@@ -16,8 +16,12 @@ from typing import Any, NamedTuple
 from .eval_loader import EvalDefinition
 from .grading import CUT_OFF_REPLY, Grade, decision_grade, score
 from .llm import (
+    ANTHROPIC_MESSAGES,
+    DECISION_FORMATS,
+    GEMINI_INTERACTIONS,
     OPENAI_CHAT,
     OPENAI_RESPONSES,
+    UnknownFormat,
     decision_answer,
     function_calls,
     gemini_function_calls,
@@ -27,7 +31,6 @@ from .llm import (
     response_tokens,
     served_model,
 )
-from .models import DECISION_PROVIDERS, GEMINI
 from .prices import Price, call_cost
 from .provenance import check_provenance
 from .raw import honest_agent_version
@@ -45,13 +48,16 @@ class Derived(NamedTuple):
 
 
 def _wants_tools(event: dict) -> bool:
-    if event["provider"] == OPENAI_RESPONSES:
-        return bool(function_calls(event["response"]))
-    if event["provider"] == GEMINI:
-        return bool(gemini_function_calls(event["response"]))
-    if event["provider"] == OPENAI_CHAT:
-        return bool(event["response"]["choices"][0]["message"].get("tool_calls"))
-    return any(block.get("type") == "tool_use" for block in event["response"].get("content", []))
+    fmt, response = event["provider"], event["response"]
+    if fmt == ANTHROPIC_MESSAGES:
+        return any(block.get("type") == "tool_use" for block in response.get("content", []))
+    if fmt == OPENAI_RESPONSES:
+        return bool(function_calls(response))
+    if fmt == OPENAI_CHAT:
+        return bool(response["choices"][0]["message"].get("tool_calls"))
+    if fmt == GEMINI_INTERACTIONS:
+        return bool(gemini_function_calls(response))
+    raise UnknownFormat(fmt)
 
 
 def _tool_result(event: dict) -> dict:
@@ -75,20 +81,12 @@ def _assistant_content(event: dict) -> list[dict]:
     message (Chat Completions) or output items (Responses API), and Gemini's steps,
     converted to the same text and tool_use blocks. OpenAI's reasoning isn't shown: it
     comes encrypted; nor are Gemini's thought summaries, for the same trace either way."""
-    if event["provider"] == GEMINI:
+    fmt, response = event["provider"], event["response"]
+    if fmt == ANTHROPIC_MESSAGES:
+        return response.get("content", [])
+    if fmt == OPENAI_RESPONSES:
         blocks = []
-        for step in event["response"].get("steps") or []:
-            if step.get("type") == "model_output":
-                parts = step.get("content") or []
-                blocks += [{"type": "text", "text": p["text"]} for p in parts if p.get("type") == "text"]
-            elif step.get("type") == "function_call":
-                blocks.append(
-                    {"type": "tool_use", "id": step["id"], "name": step["name"], "input": step.get("arguments") or {}}
-                )
-        return blocks
-    if event["provider"] == OPENAI_RESPONSES:
-        blocks = []
-        for item in event["response"].get("output") or []:
+        for item in response.get("output") or []:
             if item.get("type") == "message":
                 parts = item.get("content") or []
                 blocks += [{"type": "text", "text": p["text"]} for p in parts if p.get("type") == "output_text"]
@@ -102,19 +100,30 @@ def _assistant_content(event: dict) -> list[dict]:
                     }
                 )
         return blocks
-    if event["provider"] != OPENAI_CHAT:
-        return event["response"].get("content", [])
-    message = event["response"]["choices"][0]["message"]
-    text = [{"type": "text", "text": message["content"]}] if message.get("content") else []
-    return text + [
-        {
-            "type": "tool_use",
-            "id": call["id"],
-            "name": call["function"]["name"],
-            "input": json.loads(call["function"]["arguments"] or "{}"),
-        }
-        for call in message.get("tool_calls") or []
-    ]
+    if fmt == OPENAI_CHAT:
+        message = response["choices"][0]["message"]
+        text = [{"type": "text", "text": message["content"]}] if message.get("content") else []
+        return text + [
+            {
+                "type": "tool_use",
+                "id": call["id"],
+                "name": call["function"]["name"],
+                "input": json.loads(call["function"]["arguments"] or "{}"),
+            }
+            for call in message.get("tool_calls") or []
+        ]
+    if fmt == GEMINI_INTERACTIONS:
+        blocks = []
+        for step in response.get("steps") or []:
+            if step.get("type") == "model_output":
+                parts = step.get("content") or []
+                blocks += [{"type": "text", "text": p["text"]} for p in parts if p.get("type") == "text"]
+            elif step.get("type") == "function_call":
+                blocks.append(
+                    {"type": "tool_use", "id": step["id"], "name": step["name"], "input": step.get("arguments") or {}}
+                )
+        return blocks
+    raise UnknownFormat(fmt)
 
 
 def step_details(events: list[dict], price: Price | None = None) -> dict:
@@ -140,15 +149,18 @@ def step_details(events: list[dict], price: Price | None = None) -> dict:
     return {"steps": steps, "tool_ms": tool_ms}
 
 
-def _thinking_tokens(provider: str, response: dict) -> int | None:
+def _thinking_tokens(fmt: str, response: dict) -> int | None:
     """Output tokens the model spent thinking, when the provider reports them."""
     usage = response.get("usage") or {}
-    if provider == GEMINI:
-        return usage.get("total_thought_tokens")
-    if provider == OPENAI_CHAT:
+    if fmt == ANTHROPIC_MESSAGES:
+        return (usage.get("output_tokens_details") or {}).get("thinking_tokens")
+    if fmt == OPENAI_RESPONSES:
+        return (usage.get("output_tokens_details") or {}).get("reasoning_tokens")
+    if fmt == OPENAI_CHAT:
         return (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
-    details = usage.get("output_tokens_details") or {}
-    return details.get("reasoning_tokens" if provider == OPENAI_RESPONSES else "thinking_tokens")
+    if fmt == GEMINI_INTERACTIONS:
+        return usage.get("total_thought_tokens")
+    raise UnknownFormat(fmt)
 
 
 def grading_details(event: dict | None) -> dict | None:
@@ -159,16 +171,16 @@ def grading_details(event: dict | None) -> dict | None:
     response names it. None when there was no grading call (contains)."""
     if event is None or event["response"] is None:
         return None
-    provider, response = event["provider"], event["response"]
-    tokens = response_tokens(provider, response)
-    if provider in DECISION_PROVIDERS:
-        probability, confidence = decision_answer(provider, response)
+    fmt, response = event["provider"], event["response"]
+    tokens = response_tokens(fmt, response)
+    if fmt in DECISION_FORMATS:
+        probability, confidence = decision_answer(fmt, response)
         return {
             "kind": "decision",
             "model": event["request"].get("model"),
-            "served_model": served_model(provider, response),
+            "served_model": served_model(fmt, response),
             "question": event["request"].get("question"),
-            "reply": response_text(provider, response),
+            "reply": response_text(fmt, response),
             "probability": probability,
             "confidence": confidence,
             "input_tokens": tokens[0],
@@ -177,12 +189,12 @@ def grading_details(event: dict | None) -> dict | None:
         }
     return {
         "model": event["request"].get("model"),
-        "reply": response_text(provider, response),
-        "stop_reason": response_stop(provider, response),
+        "reply": response_text(fmt, response),
+        "stop_reason": response_stop(fmt, response),
         "max_tokens": event["request"].get("max_tokens"),
         "input_tokens": tokens[0],
         "output_tokens": tokens[1],
-        "thinking_tokens": _thinking_tokens(provider, response),
+        "thinking_tokens": _thinking_tokens(fmt, response),
         "duration_ms": event["duration_ms"],
     }
 
@@ -312,7 +324,7 @@ def derive_result(con, result_id: str) -> Derived:
     # The model that graded, as the grading call asked for it: per eval, since a run can
     # grade extract_match and llm_judge evals with different models.
     grading_model = grading["request"]["model"] if grading else None
-    decision = grading is not None and grading["provider"] in DECISION_PROVIDERS
+    decision = grading is not None and grading["provider"] in DECISION_FORMATS
     if error is not None:
         grade = Grade(None, f"{EVAL_ERROR}{error}", None)
     elif decision:

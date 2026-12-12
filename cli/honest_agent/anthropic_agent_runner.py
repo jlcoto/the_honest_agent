@@ -11,8 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .agent_runner import AgentClient, plain_content
-from .llm import effort_params
-from .models import ANTHROPIC
+from .llm import ANTHROPIC_MESSAGES, MCP_TOOL, effort_params
 
 if TYPE_CHECKING:
     from .raw import EvalRecorder
@@ -80,10 +79,10 @@ class AnthropicMCPAgentClient(AgentClient):
             if self._effort:
                 request["effort"] = self._effort
             optional = {"system": self._system} if self._system else {}
-            optional |= effort_params(ANTHROPIC, self._effort)
+            optional |= effort_params(ANTHROPIC_MESSAGES, self._effort)
             response = await record.call(
                 "model_call",
-                "anthropic",
+                ANTHROPIC_MESSAGES,
                 request,
                 self._anthropic.messages.create(
                     model=self._model, max_tokens=MAX_TOKENS, tools=self._tools, messages=messages, **optional
@@ -99,7 +98,7 @@ class AnthropicMCPAgentClient(AgentClient):
             for call in tool_calls:
                 result = await record.call(
                     "tool_call",
-                    "mcp",
+                    MCP_TOOL,
                     {"tool_use_id": call.id, "name": call.name, "arguments": call.input},
                     self._mcp.call_tool(call.name, call.input),
                 )
