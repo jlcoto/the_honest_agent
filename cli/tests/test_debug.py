@@ -91,11 +91,11 @@ def test_debug_fails_the_config_check_when_two_providers_keys_are_set_and_no_mod
 
 
 def test_debug_fails_the_config_check_for_a_model_it_doesnt_recognise(demo_project):
-    result = _debug("--model", "gemini-3-pro")
+    result = _debug("--model", "mistral-large-3")
 
     assert result.exit_code == 1, result.output
     lines = _lines(result.output)
-    assert lines["Config"].startswith("FAILED   honest-agent doesn't recognise the model gemini-3-pro.")
+    assert lines["Config"].startswith("FAILED   honest-agent doesn't recognise the model mistral-large-3.")
     assert lines["Variables"] == "skipped  no model to check"
     assert lines["MCP server"] == "OK       honest_agent_demo over stdio, 1 tool"
 

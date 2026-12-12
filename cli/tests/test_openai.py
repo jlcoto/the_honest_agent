@@ -40,7 +40,7 @@ def test_provider_is_inferred_from_the_model_name():
         assert provider_for(model) == OPENAI, model
     for model in ["claude-haiku-4-5-20251001", "claude-sonnet-5", "Claude-Opus-5-5"]:
         assert provider_for(model) == ANTHROPIC, model
-    for model in ["opus", "gemini-3-pro", "cluade-opus-5-5"]:
+    for model in ["opus", "mistral-large-3", "cluade-opus-5-5"]:
         with pytest.raises(UnknownModel, match=f"doesn't recognise the model {model}"):
             provider_for(model)
 
@@ -293,16 +293,16 @@ def test_a_model_name_honest_agent_doesnt_know_stops_the_run(fake_run, in_tmp_di
     assert result.exit_code == 1
     assert (
         "Error: honest-agent doesn't recognise the model llm_judge=jev-1.14.0. Supported models start with "
-        "claude-, jev-, gemini-decision, decision:, gpt-, chatgpt-, o1, o3 or o4." in result.output
+        "claude-, gemini-, jev-, decision:, gpt-, chatgpt-, o1, o3 or o4." in result.output
     )
     assert not fake_run
 
 
 def test_an_unknown_agent_model_stops_the_run_before_it_reaches_a_provider(fake_run, in_tmp_dir):
-    result = _invoke_run(["--model", "gemini-3-pro"], {"ANTHROPIC_API_KEY": "test"})
+    result = _invoke_run(["--model", "mistral-large-3"], {"ANTHROPIC_API_KEY": "test"})
 
     assert result.exit_code == 1
-    assert "Error: honest-agent doesn't recognise the model gemini-3-pro." in result.output
+    assert "Error: honest-agent doesn't recognise the model mistral-large-3." in result.output
     assert not fake_run
 
 

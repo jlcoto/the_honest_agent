@@ -6,6 +6,12 @@ its notes start with what changed and what to do. A patch version (0.1.0 ->
 
 ## Unreleased
 
+- **Gemini models can be the agent** (`--model gemini-3.8-flash`, with `GEMINI_API_KEY`
+  or `GOOGLE_API_KEY`), on Google's Interactions API with nothing stored at Google. Its
+  tools are the MCP server's, run by honest-agent like Claude's and GPT's, so the
+  read-only check, `tool_timeout` and the trace all apply. For now a Gemini agent needs a
+  grading model from another provider, and a Google key alone picks no default model.
+  Built-in prices for Gemini 4 (Carbon, Neon, Hydrogen) and Gemini 3.8 and 3.6 Flash.
 - **honest-agent now needs Python 3.11 or later** (was 3.10, which is past its end of
   life). On 3.10, install fails: run it on a newer Python (`uv` installs one for you).
   Google's SDK is now always installed, so a Gemini judge works on every supported Python.
@@ -16,7 +22,7 @@ its notes start with what changed and what to do. A patch version (0.1.0 ->
 - **A model name honest-agent doesn't recognise stops `run`**, and fails `debug`'s Config
   check. Such a name used to go to Anthropic, so a typo, or a model from a provider
   honest-agent doesn't support, failed only at the first call. Supported names start with
-  `claude-`, `gpt-`, `chatgpt-`, `o1`, `o3`, `o4`, `jev-`, `gemini-decision` or `decision:`.
+  `claude-`, `gemini-`, `gpt-`, `chatgpt-`, `o1`, `o3`, `o4`, `jev-` or `decision:`.
 
 ## v0.6.0 (alpha) — 2026-12-02
 

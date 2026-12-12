@@ -31,7 +31,7 @@ from .llm import (
     recorded_provider,
 )
 from .mcp_client import DEFAULT_TOOL_TIMEOUT
-from .models import OPENAI, effort_unsupported, is_decision_model, provider_for
+from .models import GEMINI, OPENAI, effort_unsupported, is_decision_model, provider_for
 from .prices import PRICES_AS_OF, price_for, usd
 from .progress import Progress
 from .raw import RunRecorder
@@ -321,7 +321,7 @@ async def run_evals(
         # Instructions the server sends when it connects; Claude's clients put them in the
         # model's context, so the agent under test gets them too.
         instructions = getattr(connected, "instructions", None) or None
-        openai_agent = provider_for(model) == OPENAI
+        provider = provider_for(model)
         recorder = RunRecorder(con)
         recorder.start_run(
             run_id,
@@ -334,7 +334,8 @@ async def run_evals(
             settings={
                 "max_tool_steps": max_tool_steps,
                 "tool_timeout": tool_timeout,
-                "max_tokens": None if openai_agent else MAX_TOKENS,
+                # Only Claude's calls send a cap: OpenAI's and Gemini's count thinking in it.
+                "max_tokens": None if provider in (OPENAI, GEMINI) else MAX_TOKENS,
                 "mcp": {"url": mcp_url} if mcp_url else {"command": mcp_command},
                 "ignore_tools": ignore_tools,
                 "default_database": default_database,
@@ -352,7 +353,7 @@ async def run_evals(
         # SQL that isn't a read never reaches the server (sql_guard.py).
         sql_fields = {tool: field for d in definitions for tool, field in d.sql_fields.items()}
         tool_caller = ReadOnlySQL(connected, sql_fields, ignore_tools, tool_timeout)
-        if openai_agent:
+        if provider == OPENAI:
             # The Responses API for every OpenAI model; the Chat Completions client stays
             # for endpoints that speak only that.
             from .openai_agent_runner import OpenAIResponsesAgentClient
@@ -364,6 +365,17 @@ async def run_evals(
                 max_tool_steps=max_tool_steps,
                 instructions=instructions,
                 cache_key=f"honest-agent-{run_id}",
+                effort=effort,
+            )
+        elif provider == GEMINI:
+            from .gemini_agent_runner import GeminiAgentClient
+
+            agent = GeminiAgentClient(
+                tool_caller,
+                model=model,
+                tools=tools,
+                max_tool_steps=max_tool_steps,
+                instructions=instructions,
                 effort=effort,
             )
         else:
