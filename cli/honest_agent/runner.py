@@ -28,7 +28,7 @@ from .llm import (
     api_for,
     make_judge,
     provider_error,
-    recorded_provider,
+    record_format,
 )
 from .mcp_client import DEFAULT_TOOL_TIMEOUT
 from .models import GEMINI, OPENAI, effort_unsupported, is_decision_model, provider_for
@@ -80,7 +80,7 @@ async def eval_loop(
                     state = judge_state(answer, definition.expected_answer, definition.prompt)
                     await record.call(
                         "grading_call",
-                        provider_for(grader),
+                        record_format(grader),
                         {"model": grader, "state": state, "question": DECISION_QUESTION},
                         judges[grader].decide(state, DECISION_QUESTION, grader),
                     )
@@ -97,7 +97,7 @@ async def eval_loop(
                         request["effort"] = effort
                     await record.call(
                         "grading_call",
-                        recorded_provider(grader),
+                        record_format(grader),
                         request,
                         judges[grader].complete(
                             prompt,

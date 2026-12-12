@@ -1,9 +1,11 @@
 """The model providers honest-agent can use, for both the agent under test and the
 grader: Anthropic (Claude) or OpenAI (GPT), Google (Gemini) as the agent only, and for
 llm_judge evals also a decision model (TypeSafe's Jev, OpenAI's Decisions API, Google's
-Gemini Decisions). The provider
-is inferred from the model name (models.py), so a run only needs the API key for the
-providers its models come from.
+Gemini Decisions). The provider is inferred from the model name (models.py), so a run
+only needs the API key for the providers its models come from.
+
+Each call is recorded in its API's response format (the record formats below), and the
+readers here and in derive.py branch on that format, never on the provider.
 
 Imports of the providers' SDKs stay inside constructors, so none is needed unless a
 model from that provider is actually used.
@@ -16,7 +18,6 @@ from typing import Any, Protocol
 
 from .models import (
     ANTHROPIC,
-    DECISION_PROVIDERS,
     GEMINI,
     GOOGLE,
     OPENAI,
@@ -26,25 +27,54 @@ from .models import (
     provider_for,
 )
 
-# What raw.events records an OpenAI model's calls under: the API they went to, since the
-# two return differently shaped responses. Chat Completions came first, so its records
-# kept the provider's name; honest-agent no longer sends OpenAI's own models there, but
-# its stored runs still read, and OpenAI-compatible endpoints speak it. The Responses API
-# runs OpenAI's models, as the agent and as the judge.
+# Record formats: what raw.events records a call under (its `provider` column), one per
+# API, since each API shapes its responses its own way. A provider with two APIs has two:
+# OpenAI's Chat Completions came first, so its records kept the provider's name; honest-agent
+# no longer sends OpenAI's own models there, but its stored runs still read, and
+# OpenAI-compatible endpoints speak it. The values are stored, so they never change.
+ANTHROPIC_MESSAGES = "anthropic"
 OPENAI_CHAT = "openai"
 OPENAI_RESPONSES = "openai_responses"
+GEMINI_INTERACTIONS = "gemini"
+TYPESAFE_DECISIONS = "typesafe"
+OPENAI_DECISIONS_API = "openai_decisions"
+GOOGLE_DECISIONS = "google"
+DECISION_FORMATS = (TYPESAFE_DECISIONS, OPENAI_DECISIONS_API, GOOGLE_DECISIONS)
+# A tool call to the MCP server, recorded as the server returned it.
+MCP_TOOL = "mcp"
+
+# The format a provider's calls are recorded in: OpenAI's models go to the Responses API.
+_FORMATS = {
+    ANTHROPIC: ANTHROPIC_MESSAGES,
+    OPENAI: OPENAI_RESPONSES,
+    GEMINI: GEMINI_INTERACTIONS,
+    TYPESAFE: TYPESAFE_DECISIONS,
+    OPENAI_DECISIONS: OPENAI_DECISIONS_API,
+    GOOGLE: GOOGLE_DECISIONS,
+}
 
 
-def effort_params(api: str, effort: str | None) -> dict:
-    """The request parameters that set `effort` on `api` (a raw provider value); none when
-    it's unset, so the provider's default applies."""
+class UnknownFormat(ValueError):
+    """A record format no reader knows: a record from a newer honest-agent, or a bug."""
+
+    def __init__(self, fmt: str):
+        super().__init__(f"honest-agent can't read calls recorded as {fmt!r}.")
+
+
+def effort_params(fmt: str, effort: str | None) -> dict:
+    """The request parameters that set `effort` on the API of record format `fmt`; none
+    when it's unset, so the provider's default applies."""
     if effort is None:
         return {}
-    if api == OPENAI_RESPONSES:
+    if fmt == ANTHROPIC_MESSAGES:
+        return {"output_config": {"effort": effort}}
+    if fmt == OPENAI_RESPONSES:
         return {"reasoning": {"effort": effort}}
-    if api == GEMINI:
+    if fmt == OPENAI_CHAT:
+        return {"reasoning_effort": effort}
+    if fmt == GEMINI_INTERACTIONS:
         return {"generation_config": {"thinking_level": effort}}
-    return {"reasoning_effort": effort} if api == OPENAI_CHAT else {"output_config": {"effort": effort}}
+    raise UnknownFormat(fmt)
 
 
 class Judge(Protocol):
@@ -81,7 +111,7 @@ class AnthropicJudge:
 
 class OpenAIJudge:
     """GPT as the judge, on the Responses API like the OpenAI agent; its calls are
-    recorded as OPENAI_RESPONSES (recorded_provider)."""
+    recorded as OPENAI_RESPONSES (record_format)."""
 
     def __init__(self, client: Any = None):
         self._client = client or openai_client()
@@ -154,104 +184,114 @@ class GeminiDecisionJudge:
         )
 
 
-def decision_answer(provider: str, response: dict) -> tuple[float | None, float | None]:
+def decision_answer(fmt: str, response: dict) -> tuple[float | None, float | None]:
     """(P(yes), confidence) from a recorded decision response; confidence only where the
     provider reports one on a yes/no question (Google). P(yes) is None when the question
     got no answer, or OpenAI's Decisions API declined it (a `refusal`)."""
-    if provider == OPENAI_DECISIONS:
+    if fmt == OPENAI_DECISIONS_API:
         answer = next((a for a in response.get("answers") or [] if a.get("name") == DECISION_QUESTION_NAME), {})
         return answer.get("probability"), None
-    answer = (response.get("answers") or {}).get(DECISION_QUESTION_NAME) or {}
-    return answer.get("noul"), answer.get("confidence")
+    if fmt in (TYPESAFE_DECISIONS, GOOGLE_DECISIONS):
+        answer = (response.get("answers") or {}).get(DECISION_QUESTION_NAME) or {}
+        return answer.get("noul"), answer.get("confidence")
+    raise UnknownFormat(fmt)
 
 
-def served_model(provider: str, response: dict) -> str | None:
+def served_model(fmt: str, response: dict) -> str | None:
     """The model that answered, named the way the config names it (it can differ from an
     alias asked for); None when the provider doesn't say (Google). OpenAI's response
     leaves out our decision: prefix, so it's added back."""
-    if provider == OPENAI_DECISIONS and response.get("model"):
+    if fmt == OPENAI_DECISIONS_API and response.get("model"):
         return OPENAI_DECISIONS_PREFIX + response["model"]
-    return response.get("model") if provider == TYPESAFE else None
+    return response.get("model") if fmt == TYPESAFE_DECISIONS else None
 
 
-def response_text(provider: str, response: dict) -> str:
-    """The text of a recorded model response (the JSON raw.events keeps), for any
-    provider; a decision model's answers as JSON, since it writes no text."""
-    if provider in DECISION_PROVIDERS:
-        return json.dumps(response.get("answers"))
-    if provider == OPENAI_RESPONSES:
+def response_text(fmt: str, response: dict) -> str:
+    """The text of a recorded model response (the JSON raw.events keeps), in any record
+    format; a decision model's answers as JSON, since it writes no text."""
+    if fmt == ANTHROPIC_MESSAGES:
+        return "".join(block.get("text", "") for block in response.get("content", []) if block.get("type") == "text")
+    if fmt == OPENAI_RESPONSES:
         return "".join(part.get("text", "") for part in output_texts(response))
-    if provider == GEMINI:
-        return "".join(part.get("text", "") for part in gemini_texts(response))
-    if provider == OPENAI_CHAT:
+    if fmt == OPENAI_CHAT:
         return response["choices"][0]["message"].get("content") or ""
-    return "".join(block.get("text", "") for block in response.get("content", []) if block.get("type") == "text")
+    if fmt == GEMINI_INTERACTIONS:
+        return "".join(part.get("text", "") for part in gemini_texts(response))
+    if fmt in DECISION_FORMATS:
+        return json.dumps(response.get("answers"))
+    raise UnknownFormat(fmt)
 
 
-def response_tokens(provider: str, response: dict) -> tuple[int, int]:
-    """(input, output) tokens of a recorded model response, for either provider. Input
+def response_tokens(fmt: str, response: dict) -> tuple[int, int]:
+    """(input, output) tokens of a recorded model response, in any record format. Input
     counts every prompt token, cached or not, so runs with and without caching compare."""
     usage = response.get("usage") or {}
-    if provider == OPENAI_CHAT:
+    if fmt == ANTHROPIC_MESSAGES:
+        # Anthropic's input_tokens leaves out the tokens written to or read from the cache.
+        cached = (usage.get("cache_creation_input_tokens") or 0) + (usage.get("cache_read_input_tokens") or 0)
+        return (usage.get("input_tokens") or 0) + cached, usage.get("output_tokens", 0)
+    if fmt in (OPENAI_RESPONSES, TYPESAFE_DECISIONS, OPENAI_DECISIONS_API):
+        return usage.get("input_tokens") or 0, usage.get("output_tokens") or 0
+    if fmt == OPENAI_CHAT:
         return usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
-    if provider == GOOGLE:
-        return usage.get("total_input_tokens") or 0, usage.get("total_output_tokens") or 0
-    if provider == GEMINI:
+    if fmt == GEMINI_INTERACTIONS:
         # Gemini counts thinking apart from output, and bills it as output.
         output = (usage.get("total_output_tokens") or 0) + (usage.get("total_thought_tokens") or 0)
         return usage.get("total_input_tokens") or 0, output
-    if provider in (OPENAI_RESPONSES, TYPESAFE, OPENAI_DECISIONS):
-        return usage.get("input_tokens") or 0, usage.get("output_tokens") or 0
-    # Anthropic's input_tokens leaves out the tokens written to or read from the cache.
-    cached = (usage.get("cache_creation_input_tokens") or 0) + (usage.get("cache_read_input_tokens") or 0)
-    return (usage.get("input_tokens") or 0) + cached, usage.get("output_tokens", 0)
+    if fmt == GOOGLE_DECISIONS:
+        return usage.get("total_input_tokens") or 0, usage.get("total_output_tokens") or 0
+    raise UnknownFormat(fmt)
 
 
-def response_cache_tokens(provider: str, response: dict) -> tuple[int, int]:
+def response_cache_tokens(fmt: str, response: dict) -> tuple[int, int]:
     """(read, written) prompt tokens of a recorded model response that came from or went to
     the provider's cache. Reads cost a fraction of input; Anthropic charges extra for
     writes. OpenAI's writes count as 0, so they're priced as plain input: Chat Completions
     doesn't report them, and the Responses API's `cache_write_tokens` (billed extra from
     GPT-5.6 on) isn't priced yet. Gemini reports no writes (free until 2027-01-12, then
     billed extra on Gemini 4 models). Decision calls are priced as plain input."""
-    if provider in DECISION_PROVIDERS:
-        return 0, 0
     usage = response.get("usage") or {}
-    if provider == GEMINI:
-        return usage.get("total_cached_tokens") or 0, 0
-    if provider == OPENAI_RESPONSES:
+    if fmt == ANTHROPIC_MESSAGES:
+        return usage.get("cache_read_input_tokens") or 0, usage.get("cache_creation_input_tokens") or 0
+    if fmt == OPENAI_RESPONSES:
         return (usage.get("input_tokens_details") or {}).get("cached_tokens") or 0, 0
-    if provider == OPENAI_CHAT:
+    if fmt == OPENAI_CHAT:
         return (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0, 0
-    return usage.get("cache_read_input_tokens") or 0, usage.get("cache_creation_input_tokens") or 0
+    if fmt == GEMINI_INTERACTIONS:
+        return usage.get("total_cached_tokens") or 0, 0
+    if fmt in DECISION_FORMATS:
+        return 0, 0
+    raise UnknownFormat(fmt)
 
 
-def response_stop(provider: str, response: dict) -> str | None:
-    """Why a recorded model response stopped, in Anthropic's terms for either provider:
+def response_stop(fmt: str, response: dict) -> str | None:
+    """Why a recorded model response stopped, in Anthropic's terms for every format:
     "tool_use" (it asked for tools), "end_turn" (it answered), or the provider's own reason.
     None for a decision model: it answers in one step and is never cut off. The Responses
     API gives no stop reason: a response cut off is `incomplete`, with why (it wins over a
     tool call in it, whose arguments can be cut off too); else a function_call item in its
     output means it asked for tools. Gemini's Interactions API is read the same way: its
     `incomplete` is a reply cut off at the token limit."""
-    if provider in DECISION_PROVIDERS:
-        return None
-    if provider == GEMINI:
-        if response.get("status") == "incomplete":
-            return "max_tokens"
-        if gemini_function_calls(response):
-            return "tool_use"
-        return "end_turn" if response.get("status") == "completed" else response.get("status")
-    if provider == OPENAI_RESPONSES:
+    if fmt == ANTHROPIC_MESSAGES:
+        return response.get("stop_reason")
+    if fmt == OPENAI_RESPONSES:
         if response.get("status") == "incomplete":
             return (response.get("incomplete_details") or {}).get("reason") or "incomplete"
         if function_calls(response):
             return "tool_use"
         return "end_turn" if response.get("status") == "completed" else response.get("status")
-    if provider == OPENAI_CHAT:
+    if fmt == OPENAI_CHAT:
         reason = (response.get("choices") or [{}])[0].get("finish_reason")
         return {"tool_calls": "tool_use", "stop": "end_turn"}.get(reason, reason)
-    return response.get("stop_reason")
+    if fmt == GEMINI_INTERACTIONS:
+        if response.get("status") == "incomplete":
+            return "max_tokens"
+        if gemini_function_calls(response):
+            return "tool_use"
+        return "end_turn" if response.get("status") == "completed" else response.get("status")
+    if fmt in DECISION_FORMATS:
+        return None
+    raise UnknownFormat(fmt)
 
 
 def function_calls(response: dict) -> list[dict]:
@@ -300,21 +340,20 @@ def api_for(model: str) -> str:
     return _APIS.get(provider, provider)
 
 
-def recorded_provider(model: str) -> str:
-    """What a call to `model` is recorded under in raw.events: its provider, or for an
-    OpenAI model the API it goes to, the Responses API."""
-    provider = provider_for(model)
-    return OPENAI_RESPONSES if provider == OPENAI else provider
+def record_format(model: str) -> str:
+    """The record format calls to `model` are recorded in, in raw.events."""
+    return _FORMATS[provider_for(model)]
 
 
 def make_judge(provider: str) -> Judge | DecisionJudge:
     judges = {
+        ANTHROPIC: AnthropicJudge,
         OPENAI: OpenAIJudge,
         TYPESAFE: TypeSafeDecisionJudge,
         OPENAI_DECISIONS: OpenAIDecisionJudge,
         GOOGLE: GeminiDecisionJudge,
     }
-    return judges.get(provider, AnthropicJudge)()
+    return judges[provider]()
 
 
 def openai_client() -> Any:

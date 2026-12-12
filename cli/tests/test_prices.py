@@ -7,8 +7,7 @@ from pathlib import Path
 import pytest
 
 from honest_agent.config_file import ConfigError, load_config
-from honest_agent.llm import OPENAI_CHAT, OPENAI_RESPONSES
-from honest_agent.models import ANTHROPIC
+from honest_agent.llm import ANTHROPIC_MESSAGES, OPENAI_CHAT, OPENAI_RESPONSES
 from honest_agent.prices import BUILT_IN, PRICES_AS_OF, Price, call_cost, price_for, usd
 from honest_agent.runner import cost_line, saved_prices
 
@@ -26,15 +25,15 @@ def _claude(uncached=0, read=0, written=0, output=0):
 
 def test_each_kind_of_token_has_its_own_price():
     haiku = BUILT_IN["claude-haiku-5-5"]
-    cost = call_cost(haiku, ANTHROPIC, _claude(uncached=8_000, read=30_000, written=4_000, output=600))
+    cost = call_cost(haiku, ANTHROPIC_MESSAGES, _claude(uncached=8_000, read=30_000, written=4_000, output=600))
     # 8k × $0.10 + 30k × $0.01 + 4k × $0.125 + 600 × $0.50, per million
     assert cost == pytest.approx(0.0019)
 
 
 def test_a_long_prompt_is_priced_at_the_long_rate_all_of_it():
     haiku = BUILT_IN["claude-haiku-5-5"]
-    short = call_cost(haiku, ANTHROPIC, _claude(uncached=40_000, read=60_000))  # 100k: not over
-    long = call_cost(haiku, ANTHROPIC, _claude(uncached=40_000, read=60_001))
+    short = call_cost(haiku, ANTHROPIC_MESSAGES, _claude(uncached=40_000, read=60_000))  # 100k: not over
+    long = call_cost(haiku, ANTHROPIC_MESSAGES, _claude(uncached=40_000, read=60_001))
     assert short == pytest.approx((40_000 * 0.10 + 60_000 * 0.01) / 1e6)
     assert long == pytest.approx((40_000 * 0.50 + 60_001 * 0.05) / 1e6)
 
