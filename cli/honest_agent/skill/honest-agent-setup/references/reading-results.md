@@ -17,7 +17,8 @@ same more readably. Full reference: https://thehonestagent.dev/docs/running-eval
 4. **Provenance can't see the tool:** see below.
 5. **Not graded:** the grading model's reply was cut off or unreadable (the reason
    starts with "Not graded"). Run that eval again; if it keeps happening, try another
-   `grading_model`.
+   `grading_model`. An eval that hit the step limit is also "Not graded": the agent
+   never answered, so raise `max_tool_steps` or look at its trace instead.
 
 ## When provenance looks wrong
 

@@ -52,7 +52,8 @@ Run 7d2e41a0-3c55-4f0b-9a61-2b8e5d90c417 complete. Next: `honest-agent report` /
   agent sees the database's message and can try again.
 - **Step limit:** an agent gets 5 steps per question by default (a step is one model call
   and the tool calls it asks for). An eval that runs out fails with "hit the step limit
-  without a final answer". Raise it with `max_tool_steps` in the config, at the top level
+  without a final answer", and isn't graded: there's no answer to grade, so no grading
+  call is made. Raise it with `max_tool_steps` in the config, at the top level
   or on a target, or with `--max-tool-steps` for one run (see
   [Other target settings](/docs/connect/#other-target-settings)).
 - **Tool timeout:** a tool call that takes longer than 120 seconds is stopped. The agent

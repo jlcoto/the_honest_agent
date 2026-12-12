@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 
 from .eval_loader import EvalDefinition
-from .grading import CUT_OFF_REPLY, Grade, decision_grade, score
+from .grading import CUT_OFF_REPLY, STEP_LIMIT, Grade, decision_grade, score
 from .llm import (
     ANTHROPIC_MESSAGES,
     DECISION_FORMATS,
@@ -327,6 +327,10 @@ def derive_result(con, result_id: str) -> Derived:
     decision = grading is not None and grading["provider"] in DECISION_FORMATS
     if error is not None:
         grade = Grade(None, f"{EVAL_ERROR}{error}", None)
+    elif hit_step_limit:
+        # Nothing to grade. Runs before this made a grading call anyway: its cost still
+        # counts, its grade isn't used.
+        grade = Grade(0.0, STEP_LIMIT, None)
     elif decision:
         probability, _ = decision_answer(grading["provider"], grading["response"])
         grade = decision_grade(probability, definition.accuracy_min_score)

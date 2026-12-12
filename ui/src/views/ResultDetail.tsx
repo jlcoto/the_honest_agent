@@ -1209,8 +1209,9 @@ function GradedCard({ r, call }: { r: ResultRow; call: GradingCall | null }) {
   // The chip names the setting (grading_model); this line says what the model did with it.
   const decision = call?.kind === 'decision'
   const chance = r.accuracy_confidence
-  const role =
-    decision && chance != null
+  const role = r.hit_step_limit
+    ? null
+    : decision && chance != null
       ? `A decision model answered a yes/no question: ${percent(chance)} chance the answer is correct (min ${percent(r.accuracy_min_score ?? 0)}). Decision models give no rationale.`
       : r.accuracy_method === 'extract_match'
       ? 'The grading model pulled the value out of the answer; code compared it with the expected one.'
@@ -1253,7 +1254,7 @@ function GradedCard({ r, call }: { r: ResultRow; call: GradingCall | null }) {
       </div>
       {role ? <p style={{ ...para, color: 'var(--fg-2)', marginTop: -6 }}>{role}</p> : null}
       {notGraded ? <p style={{ ...para, color: 'var(--acc-mostly-ink)' }}>{r.accuracy_rationale}</p> : null}
-      {!usesModel ? (
+      {r.hit_step_limit ? null : !usesModel ? (
         <p style={{ ...para, color: 'var(--fg-2)' }}>
           No model call: <span style={mono}>contains</span> checks the answer in code, so there's no reply to show.
         </p>

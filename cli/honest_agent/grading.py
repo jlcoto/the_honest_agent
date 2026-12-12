@@ -196,6 +196,8 @@ def decision_grade(probability: float | None, min_score: float) -> Grade:
 NOT_GRADED = "Not graded:"
 UNREADABLE_REPLY = f"{NOT_GRADED} the grading model's reply wasn't the JSON it was asked for"
 CUT_OFF_REPLY = f"{NOT_GRADED} the grading model reached its token limit before finishing its reply"
+# No grading call is made: the agent's "answer" would be honest-agent's own error text.
+STEP_LIMIT = f"{NOT_GRADED} the agent ran out of steps without a final answer, so there was nothing to grade"
 
 
 def _reply_json(reply: str) -> dict:
