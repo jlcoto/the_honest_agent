@@ -6,6 +6,11 @@ its notes start with what changed and what to do. A patch version (0.1.0 ->
 
 ## Unreleased
 
+- **An eval that hits the step limit isn't graded any more.** The agent gave no answer,
+  so the grading model was paid to grade honest-agent's own error text. It now fails as
+  "Not graded: the agent ran out of steps without a final answer" with no grading call.
+  `rebuild` scores older runs' step-limit evals the same way; the grading call they made
+  still counts in their cost.
 - **Gemini models can be the agent and the grading model** (with `GEMINI_API_KEY` or
   `GOOGLE_API_KEY`), on Google's Interactions API with nothing stored at Google. The
   agent's tools are the MCP server's, run by honest-agent like Claude's and GPT's, so the

@@ -74,7 +74,9 @@ async def eval_loop(
                     warnings.append(f"{definition.eval_id}: {answer}")
                 method = definition.grading_method
                 grader = graders.get(method)
-                if grader is not None and is_decision_model(grader):
+                if hit_turn_limit:
+                    pass  # nothing to grade: derive.py fails it as STEP_LIMIT, without a paid call
+                elif grader is not None and is_decision_model(grader):
                     # A decision model answers one yes/no question about the llm_judge
                     # state; derive.py turns its P(yes) into pass/fail.
                     state = judge_state(answer, definition.expected_answer, definition.prompt)
@@ -119,7 +121,9 @@ async def eval_loop(
                 rows.append(derived.row)
                 continue
             write_derived(con, [derived.row])
-            if (derived.row.get("accuracy_rationale") or "").startswith(NOT_GRADED):
+            # A step limit has its own warning above.
+            not_graded = (derived.row.get("accuracy_rationale") or "").startswith(NOT_GRADED)
+            if not_graded and not derived.row["hit_step_limit"]:
                 warnings.append(f"{definition.eval_id}: {derived.row['accuracy_rationale']}")
             if derived.timed_out:
                 calls = "1 tool call was" if derived.timed_out == 1 else f"{derived.timed_out} tool calls were"
