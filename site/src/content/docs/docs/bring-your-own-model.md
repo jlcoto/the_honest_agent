@@ -6,7 +6,8 @@ description: Run a model behind OpenRouter or another OpenAI-compatible endpoint
 Besides Claude, GPT and Gemini, honest-agent can run any model behind an OpenAI-compatible
 endpoint, as the agent, the grading model, or both. A model on an endpoint is written
 `<endpoint>:<model id>`. OpenRouter is built in; any other server is declared in
-`honest_agent_config.yml`.
+`honest_agent_config.yml`. [Model setups](/docs/model-setups/) shows each combination's
+config in one place.
 
 ## OpenRouter
 
