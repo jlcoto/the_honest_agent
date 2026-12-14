@@ -38,8 +38,12 @@ in `.env`, it doesn't pick: name the agent with `--model` or `model:`.
 thinks. A grading model's effort replaces the default `low`.
 
 ```yaml
-model: {id: claude-haiku-5-5, effort: low}
-grading_model: {id: claude-sonnet-5-5, effort: medium}
+model:
+  id: claude-haiku-5-5
+  effort: low
+grading_model:
+  id: claude-sonnet-5-5
+  effort: medium
 ```
 
 **A different model per target.** A target's `model` replaces the top-level one whole,
@@ -127,10 +131,14 @@ grading_model: claude-sonnet-5-5
 targets:
   deepinfra:
     # mcp_command, evals_dir, ...
-    model: {id: openrouter:qwen/qwen4-35b-a3b, request: {provider: {order: [deepinfra], allow_fallbacks: false}}}
+    model:
+      id: openrouter:qwen/qwen4-35b-a3b
+      request: {provider: {order: [deepinfra], allow_fallbacks: false}}
   modal:
     # mcp_command, evals_dir, ...
-    model: {id: openrouter:qwen/qwen4-35b-a3b, request: {provider: {order: [modal], allow_fallbacks: false}}}
+    model:
+      id: openrouter:qwen/qwen4-35b-a3b
+      request: {provider: {order: [modal], allow_fallbacks: false}}
 ```
 
 Then `honest-agent run -t deepinfra` and `honest-agent run -t modal`.
