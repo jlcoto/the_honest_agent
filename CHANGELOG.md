@@ -4,29 +4,26 @@ honest-agent is in alpha: a minor version (0.1 -> 0.2) can break things, and
 its notes start with what changed and what to do. A patch version (0.1.0 ->
 0.1.1) only fixes bugs.
 
-## Unreleased
+## v0.7.0 (alpha) — 2026-12-14
 
-- **Costs say "Cost" now, not "Est. cost", and the (i) opens on click** with a short note
-  and a link to [What a run costs](https://thehonestagent.dev/docs/running-evals/#what-a-run-costs):
-  a model on OpenRouter costs what OpenRouter billed, any other model is estimated. `run`
-  prints `Cost:` instead of `Estimated cost:`. A result page names the OpenRouter host
-  that served each call, in the Trace and on the Grading card.
-- **Only OpenRouter's billed cost is trusted.** A `usage.cost` from another endpoint was
-  read as billed too; now that endpoint's calls are priced from `prices:`, or unpriced.
-  `debug` names OpenRouter's billed cost even when the model also has a `prices:` entry.
 - **Breaking: effort is set on the model now.** The config file's `effort` and
   `grading_effort` keys stop `run` with the lines to write instead: the model's long form,
   `model: {id: claude-haiku-5-5, effort: medium}`, and the same for `grading_model` (or for
   each method's model). `--effort`, `--grading-effort` and their environment variables
   work as before. A target's `model` replaces the top-level one whole, effort included.
-- **Models on OpenAI-compatible endpoints can be the agent and the grading model:**
-  `openrouter:<model id>` with `OPENROUTER_API_KEY`, or a server you declare under
-  `endpoints:` (`base_url`, `api_key_env`) as `<endpoint>:<model id>`. They run on Chat
-  Completions. OpenRouter's billed cost is read from each response; other endpoints are
-  priced from `prices:` or left unpriced. Each call records the host that served it, and
-  `run` warns when an OpenRouter model wasn't pinned to one. Such a model has no default
-  grading model, and the same-model and less-capable-judge warnings don't cover it. See
-  [Bring your own model](https://thehonestagent.dev/docs/bring-your-own-model/).
+- **honest-agent now needs Python 3.11 or later** (was 3.10, which is past its end of
+  life). On 3.10, install fails: run it on a newer Python (`uv` installs one for you).
+  Google's SDK is now always installed, so a Gemini judge works on every supported Python.
+- **With more than one model provider's key set (ANTHROPIC_API_KEY, OPENAI_API_KEY,
+  GEMINI_API_KEY) and no model chosen, `run` now stops** instead of picking Claude. Choose the agent with `--model`, `HONEST_AGENT_MODEL`
+  or `model:` in `honest_agent_config.yml`; `debug` fails its Config check the same way.
+  Setups with one key, or with a model set (`init --example` writes one), are unchanged.
+- **A model name honest-agent doesn't recognise stops `run`**, and fails `debug`'s Config
+  check. Such a name used to go to Anthropic, so a typo, or a model from a provider
+  honest-agent doesn't support, failed only at the first call. Supported names start with
+  `claude-`, `gemini-`, `gpt-`, `chatgpt-`, `o1`, `o3`, `o4`, `jev-` or `decision:`, or
+  name a model on an endpoint: `openrouter:<model id>`, or `<endpoint>:<model id>` for one
+  declared under `endpoints:`.
 - **An eval that hits the step limit isn't graded any more.** The agent gave no answer,
   so the grading model was paid to grade honest-agent's own error text. It now fails as
   "Not graded: the agent ran out of steps without a final answer" with no grading call.
@@ -40,17 +37,19 @@ its notes start with what changed and what to do. A patch version (0.1.0 ->
   Google too (`--model-provider google`). Built-in prices for Gemini 4 (Carbon, Neon,
   Hydrogen) and Gemini 3.8 and 3.6 Flash. A key without billing works, but was very slow
   in our tests.
-- **honest-agent now needs Python 3.11 or later** (was 3.10, which is past its end of
-  life). On 3.10, install fails: run it on a newer Python (`uv` installs one for you).
-  Google's SDK is now always installed, so a Gemini judge works on every supported Python.
-- **With more than one model provider's key set (ANTHROPIC_API_KEY, OPENAI_API_KEY,
-  GEMINI_API_KEY) and no model chosen, `run` now stops** instead of picking Claude. Choose the agent with `--model`, `HONEST_AGENT_MODEL`
-  or `model:` in `honest_agent_config.yml`; `debug` fails its Config check the same way.
-  Setups with one key, or with a model set (`init --example` writes one), are unchanged.
-- **A model name honest-agent doesn't recognise stops `run`**, and fails `debug`'s Config
-  check. Such a name used to go to Anthropic, so a typo, or a model from a provider
-  honest-agent doesn't support, failed only at the first call. Supported names start with
-  `claude-`, `gemini-`, `gpt-`, `chatgpt-`, `o1`, `o3`, `o4`, `jev-` or `decision:`.
+- **Models on OpenAI-compatible endpoints can be the agent and the grading model:**
+  `openrouter:<model id>` with `OPENROUTER_API_KEY`, or a server you declare under
+  `endpoints:` (`base_url`, `api_key_env`) as `<endpoint>:<model id>`. They run on Chat
+  Completions. OpenRouter's billed cost is read from each response; other endpoints are
+  priced from `prices:` or left unpriced. Each call records the host that served it, and
+  `run` warns when an OpenRouter model wasn't pinned to one. Such a model has no default
+  grading model, and the same-model and less-capable-judge warnings don't cover it. See
+  [Bring your own model](https://thehonestagent.dev/docs/bring-your-own-model/).
+- **Costs say "Cost" now, not "Est. cost", and the (i) opens on click** with a short note
+  and a link to [What a run costs](https://thehonestagent.dev/docs/running-evals/#what-a-run-costs):
+  a model on OpenRouter costs what OpenRouter billed, any other model is estimated. `run`
+  prints `Cost:` instead of `Estimated cost:`. A result page names the OpenRouter host
+  that served each call, in the Trace and on the Grading card.
 
 ## v0.6.0 (alpha) — 2026-12-02
 

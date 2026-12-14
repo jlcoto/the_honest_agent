@@ -260,6 +260,7 @@ export function Overview({
               rows={heatRows}
               columns={columns}
               formatCost={smallUsd}
+              costLabel="Cost"
               onCellClick={(row, column, value) => {
                 const run = runs[columns.indexOf(column)]
                 const evalId = (row as ReturnType<typeof evalHeatRow>).eval_id
