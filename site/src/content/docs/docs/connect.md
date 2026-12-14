@@ -95,8 +95,10 @@ targets:
 
 honest-agent works with Anthropic (Claude), OpenAI (GPT) and Google (Gemini) models, and
 with models on an OpenAI-compatible endpoint such as OpenRouter ([Bring your own model](/docs/bring-your-own-model/)).
-You only need the API key for the provider you use: `ANTHROPIC_API_KEY`,
-`OPENAI_API_KEY`, or `GEMINI_API_KEY` (or `GOOGLE_API_KEY`). A decision model as the judge of
+You need the API key of each provider you use, for the agent and the grading model:
+`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GEMINI_API_KEY` (or `GOOGLE_API_KEY`); with
+the default grading model, that's one key. [Model setups](/docs/model-setups/) shows the
+combinations and their config. A decision model as the judge of
 `llm_judge` evals needs its own provider's key (see
 [Using a decision model as the judge](/docs/writing-evals/#using-a-decision-model-as-the-judge)).
 
@@ -135,7 +137,8 @@ targets:
   `extract_match` has it pull the value out of the answer, `llm_judge` has it judge the
   answer. `contains` uses none. Without one, honest-agent uses a stronger model from the
   agent's provider: `claude-sonnet-5-5` for a Claude agent, `gpt-6.2-sol` for an OpenAI
-  one, `gemini-4-hydrogen` for a Gemini one. You can change it; [Choosing the grading model](/docs/writing-evals/#choosing-the-grading-model)
+  one, `gemini-4-hydrogen` for a Gemini one. A model on an endpoint has no default
+  grading model: `run` stops until you set one. You can change it; [Choosing the grading model](/docs/writing-evals/#choosing-the-grading-model)
   sums up what research says about the choice. In the config file it can also name one
   model per method:
 
@@ -145,7 +148,8 @@ targets:
     llm_judge: jev-1.14.0
   ```
 
-  A method you leave out gets the default. `--grading-model` sets both methods for one run,
+  A method you leave out gets the default (for an agent on an endpoint, every method
+  needs one). `--grading-model` sets both methods for one run,
   so it can't name a decision model, which can only judge `llm_judge` evals.
 - **`effort`** is set on the model, in its long form `{id, effort}`: how much it thinks
   before it answers, `low`, `medium` or `high`. Without it, none is sent and the
@@ -154,6 +158,7 @@ targets:
   `--effort` sets it for one run.
 - **A grading model's effort** defaults to `low`, whether the grading model is the
   default or one you choose: grading against an expected answer needs little thinking.
+  Models on endpoints other than OpenRouter get none.
   Set another on it (`grading_model: {id: claude-opus-5-5, effort: medium}`, or on each
   method's model), or with `--grading-effort` for one run. Decision models take none.
 - **A target's `model` replaces the top-level one whole,** its effort included: to change
