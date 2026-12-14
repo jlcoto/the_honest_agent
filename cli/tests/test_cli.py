@@ -15,8 +15,9 @@ from recorded import claude_reply, definition, mcp_result, model_call, record, t
 import honest_agent.cli as cli_mod
 from honest_agent.cli import main
 from honest_agent.grading import UNREADABLE_REPLY
+from honest_agent.models import ModelRef
 from honest_agent.raw import RunRecorder, read_records
-from honest_agent.runner import eval_loop, failure_summary, grader_shown, grading_effort_for, resolve_agent_name
+from honest_agent.runner import eval_loop, failure_summary, grader_shown, resolve_agent_name
 from honest_agent.sql_guard import TIMED_OUT
 from honest_agent.storage import connect, read_all_results, read_traces, write_run_results
 from honest_agent.thresholds import EVAL_ERROR, failing_rows
@@ -235,8 +236,8 @@ def test_the_default_grading_effort_skips_a_model_that_takes_none(fake_run, in_t
 
     # Not an error, unlike an effort set for it: low is only the default, and gpt-4o gets none.
     assert result.exit_code == 0, result.output
-    assert grading_effort_for("gpt-4o", fake_run["grading_effort"]) is None
-    assert grader_shown("gpt-4o", fake_run["grading_effort"]) == "gpt-4o"
+    assert fake_run["grading_effort"] is None
+    assert grader_shown(fake_run["grader_refs"]["llm_judge"]) == "gpt-4o"
 
 
 def test_efforts_can_be_set_for_both_models(fake_run, in_tmp_dir):
@@ -325,7 +326,7 @@ async def _returns(value):
 
 
 # Both grading methods graded by one model, as `--grading-model claude-judge` would set.
-_GRADERS = {"extract_match": "claude-judge", "llm_judge": "claude-judge"}
+_GRADERS = {"extract_match": ModelRef("claude-judge"), "llm_judge": ModelRef("claude-judge")}
 
 
 def _run_loop(path: str, agent, judge, definitions, prices: dict | None = None) -> list[dict]:
@@ -386,7 +387,8 @@ def test_the_grading_effort_is_sent_recorded_and_stored(tmp_path: Path):
             tools_offered=[],
         )
         evals = [definition(grading_method="llm_judge", expected_answer="2297")]
-        (row,) = asyncio.run(eval_loop(agent, evals, _GRADERS, {"claude-judge": judge}, "run_1", recorder, con, "low"))
+        graders = dict.fromkeys(_GRADERS, ModelRef("claude-judge", "low"))
+        (row,) = asyncio.run(eval_loop(agent, evals, graders, {"claude-judge": judge}, "run_1", recorder, con))
     finally:
         con.close()
 

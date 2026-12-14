@@ -27,6 +27,16 @@ def fake_run(monkeypatch) -> dict:
 
     async def fake_run_async(**settings):
         captured.update(settings)
+        # The models by name, with their efforts, as tests check them; the refs as passed.
+        model, graders = settings["model"], settings["graders"]
+        captured.update(
+            model=model.name,
+            model_ref=model,
+            effort=model.effort,
+            graders={method: ref.name for method, ref in graders.items()},
+            grader_refs=graders,
+            grading_effort=graders["llm_judge"].effort,
+        )
 
     monkeypatch.setattr(cli_mod, "run_evals", fake_run_async)
     return captured

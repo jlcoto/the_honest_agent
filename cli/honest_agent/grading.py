@@ -200,11 +200,29 @@ CUT_OFF_REPLY = f"{NOT_GRADED} the grading model reached its token limit before 
 STEP_LIMIT = f"{NOT_GRADED} the agent ran out of steps without a final answer, so there was nothing to grade"
 
 
+# What some models put around their JSON: a thinking block, or a code fence.
+_THINKING = re.compile(r"<think(?:ing)?>.*?</think(?:ing)?>", re.DOTALL | re.IGNORECASE)
+_FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
+
+
 def _reply_json(reply: str) -> dict:
-    match = re.search(r"\{.*\}", reply, re.DOTALL)
-    if not match:
-        raise ValueError(f"The grading model did not return parseable JSON: {reply!r}")
-    return json.loads(match.group(0))
+    """The JSON object in the grading model's reply: the whole reply when it's JSON (as
+    structured output makes it); else what's left without a thinking block, from a code
+    fence, or from the first { to the last }. Endpoint models don't all keep to the schema."""
+    candidates = [reply]
+    rest = _THINKING.sub("", reply).strip()
+    candidates.append(rest)
+    candidates += [match.group(1) for match in _FENCE.finditer(rest)]
+    if (start := rest.find("{")) >= 0 and (end := rest.rfind("}")) > start:
+        candidates.append(rest[start : end + 1])
+    for candidate in candidates:
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    raise ValueError(f"The grading model did not return parseable JSON: {reply!r}")
 
 
 def score(

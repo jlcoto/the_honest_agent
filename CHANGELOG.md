@@ -6,6 +6,19 @@ its notes start with what changed and what to do. A patch version (0.1.0 ->
 
 ## Unreleased
 
+- **Breaking: effort is set on the model now.** The config file's `effort` and
+  `grading_effort` keys stop `run` with the lines to write instead: the model's long form,
+  `model: {id: claude-haiku-5-5, effort: medium}`, and the same for `grading_model` (or for
+  each method's model). `--effort`, `--grading-effort` and their environment variables
+  work as before. A target's `model` replaces the top-level one whole, effort included.
+- **Models on OpenAI-compatible endpoints can be the agent and the grading model:**
+  `openrouter:<model id>` with `OPENROUTER_API_KEY`, or a server you declare under
+  `endpoints:` (`base_url`, `api_key_env`) as `<endpoint>:<model id>`. They run on Chat
+  Completions. OpenRouter's billed cost is read from each response; other endpoints are
+  priced from `prices:` or left unpriced. Each call records the host that served it, and
+  `run` warns when an OpenRouter model wasn't pinned to one. Such a model has no default
+  grading model, and the same-model and less-capable-judge warnings don't cover it. See
+  [Bring your own model](https://thehonestagent.dev/docs/bring-your-own-model/).
 - **An eval that hits the step limit isn't graded any more.** The agent gave no answer,
   so the grading model was paid to grade honest-agent's own error text. It now fails as
   "Not graded: the agent ran out of steps without a final answer" with no grading call.

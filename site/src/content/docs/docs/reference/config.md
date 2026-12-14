@@ -24,6 +24,7 @@ targets:
 | Setting | What it does |
 |---|---|
 | `default_target` | The target `run`, `debug`, `ls` and `notify` use without `--target`. |
+| `endpoints` | OpenAI-compatible servers models can run on, by name: `base_url`, and optionally `api_key_env` (the variable that holds its key), `request` (settings sent with every call) and `kind: openrouter`. `openrouter` is built in. See [Bring your own model](/docs/bring-your-own-model/). |
 | `prices` | Prices for models the built-in table doesn't have, or to override it, by model name: `input`, `output`, and optionally `cache_read` and `cache_write`, in USD per million tokens. See [What a run costs](/docs/running-evals/#what-a-run-costs). |
 | `results_path` | Where results are stored: a local DuckDB file (default `./honest_agent_results/results.duckdb`) or a MotherDuck database as `md:<name>`. To keep the file in cloud storage such as S3, copy it in and out around each run ([Storing results](/docs/storing-results/#in-cloud-storage)). Every target shares it, so one report covers every agent. |
 | `targets` | One entry per agent you evaluate, by name. Each holds the target settings below. |
@@ -34,11 +35,9 @@ Set at the top level, a value applies to every target; a target's own value wins
 
 | Setting | What it does |
 |---|---|
-| `effort` | How much the agent's model thinks before it answers: `low`, `medium` or `high`. Default: none is sent, so the provider's default applies. |
-| `grading_effort` | How much the grading model thinks, for both `extract_match` and `llm_judge`: `low`, `medium` or `high`. Default: `low`, for the default grading model and one you choose. Models that take no effort setting, and decision models, get none. |
-| `grading_model` | The model for grading: it pulls the value out for `extract_match` and judges the answer for `llm_judge` (`contains` uses none). One model for both, or one per method: `{extract_match: ..., llm_judge: ...}`, where `llm_judge` can be a decision model. Default: `claude-sonnet-5-5` for a Claude agent, `gpt-6.2-sol` for an OpenAI one, `gemini-4-hydrogen` for a Gemini one. See [Choosing the grading model](/docs/writing-evals/#choosing-the-grading-model). |
+| `grading_model` | The model for grading: it pulls the value out for `extract_match` and judges the answer for `llm_judge` (`contains` uses none). A name or `{id, effort, request}` for both, or one per method: `{extract_match: ..., llm_judge: ...}`, where `llm_judge` can be a decision model. Its `effort` defaults to `low`; models that take none, decision models and endpoints other than OpenRouter get none. Default: `claude-sonnet-5-5` for a Claude agent, `gpt-6.2-sol` for an OpenAI one, `gemini-4-hydrogen` for a Gemini one; none for a model on an endpoint. See [Choosing the grading model](/docs/writing-evals/#choosing-the-grading-model). |
 | `max_tool_steps` | Steps the agent may take per question; a step is one model call and the tool calls it asks for. Default: 5. |
-| `model` | The model that plays the agent. Default: chosen from the API key you have. |
+| `model` | The model that plays the agent: a name, or `{id: ..., effort: ..., request: ...}`. `effort` is how much it thinks before it answers (`low`, `medium` or `high`; default: none is sent, so the provider's default applies); `request` is for a model on an endpoint. A target's `model` replaces the top-level one whole. Default: chosen from the API key you have. |
 | `tool_timeout` | Seconds a tool call may take. A slower one is stopped, and the agent gets an error result saying so. Default: 120. |
 
 ## Per target

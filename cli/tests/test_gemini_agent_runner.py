@@ -27,7 +27,7 @@ from honest_agent.llm import (
     response_text,
     response_tokens,
 )
-from honest_agent.models import GEMINI, GOOGLE, looks_less_capable, provider_for
+from honest_agent.models import GEMINI, GOOGLE, ModelRef, looks_less_capable, provider_for
 from honest_agent.prices import call_cost, price_for
 from honest_agent.runner import run_apis
 
@@ -382,7 +382,7 @@ def test_the_gemini_judge_asks_for_json_matching_the_schema_and_stores_nothing(m
     recorded = to_jsonable(response)
     assert json.loads(response_text(GEMINI_INTERACTIONS, recorded)) == {"score": 1.0, "reason": "Right."}
     monkeypatch.setenv("GEMINI_API_KEY", "test")  # the client is built, never called
-    assert isinstance(make_judge(GEMINI), GeminiJudge)
+    assert isinstance(make_judge(ModelRef("gemini-4-hydrogen")), GeminiJudge)
     assert record_format("gemini-4-hydrogen") == GEMINI_INTERACTIONS
 
 

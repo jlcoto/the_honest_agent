@@ -35,6 +35,7 @@ from honest_agent.models import (
     GOOGLE,
     OPENAI_DECISIONS,
     TYPESAFE,
+    ModelRef,
     api_key_name,
     api_key_set,
     is_alias,
@@ -246,7 +247,9 @@ def _run(path: str, graders: dict[str, str], judges: dict, definitions) -> list[
             },
             tools_offered=[],
         )
-        return asyncio.run(eval_loop(_ScriptedAgent("4"), definitions, graders, judges, "run_1", recorder, con, "low"))
+        # Low effort for an LLM, as `run` resolves it; a decision model takes none.
+        refs = {m: ModelRef(name, None if is_decision_model(name) else "low") for m, name in graders.items()}
+        return asyncio.run(eval_loop(_ScriptedAgent("4"), definitions, refs, judges, "run_1", recorder, con))
     finally:
         con.close()
 
@@ -344,7 +347,7 @@ def test_setting_only_the_judge_keeps_low_effort_for_extract_match(project, fake
 
     assert result.exit_code == 0, result.output
     assert fake_run["graders"]["extract_match"] == "claude-sonnet-5-5"
-    assert fake_run["grading_effort"] == "low"
+    assert fake_run["grader_refs"]["extract_match"].effort == "low"
 
 
 def test_the_flag_sets_both_methods_over_the_files_mapping(project, fake_run):

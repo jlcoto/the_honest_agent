@@ -1,6 +1,7 @@
 """The model providers honest-agent can use, for both the agent under test and the
-grader: Anthropic (Claude), OpenAI (GPT) or Google (Gemini), and for llm_judge evals
-also a decision model (TypeSafe's Jev, OpenAI's Decisions API, Google's
+grader: Anthropic (Claude), OpenAI (GPT), Google (Gemini) or a model behind an
+OpenAI-compatible endpoint (OpenRouter, a local server), and for llm_judge evals also a
+decision model (TypeSafe's Jev, OpenAI's Decisions API, Google's
 Gemini Decisions). The provider is inferred from the model name (models.py), so a run
 only needs the API key for the providers its models come from.
 
@@ -18,12 +19,16 @@ from typing import Any, Protocol
 
 from .models import (
     ANTHROPIC,
+    COMPATIBLE,
     GEMINI,
     GOOGLE,
     OPENAI,
     OPENAI_DECISIONS,
     OPENAI_DECISIONS_PREFIX,
     TYPESAFE,
+    Endpoint,
+    ModelRef,
+    merged,
     provider_for,
 )
 
@@ -48,6 +53,7 @@ _FORMATS = {
     ANTHROPIC: ANTHROPIC_MESSAGES,
     OPENAI: OPENAI_RESPONSES,
     GEMINI: GEMINI_INTERACTIONS,
+    COMPATIBLE: OPENAI_CHAT,
     TYPESAFE: TYPESAFE_DECISIONS,
     OPENAI_DECISIONS: OPENAI_DECISIONS_API,
     GOOGLE: GOOGLE_DECISIONS,
@@ -128,6 +134,43 @@ class OpenAIJudge:
             text={"format": {"type": "json_schema", "name": "grade", "strict": True, "schema": schema}},
             store=False,
             **effort_params(OPENAI_RESPONSES, effort),
+        )
+
+
+def endpoint_body(ref: ModelRef) -> dict:
+    """What a call to a model on an endpoint adds to the request body (sent as the SDK's
+    `extra_body`): the endpoint's and the model's `request`, and the effort. OpenRouter
+    takes effort as `reasoning: {effort}`, always gets `require_parameters` (so a host that
+    would ignore the tools or the JSON schema isn't picked) and reports the billed cost;
+    any other server gets `reasoning_effort`, which it may ignore (runner warns)."""
+    body = ref.request
+    if ref.endpoint is not None and ref.endpoint.reports_cost:
+        body = merged({"provider": {"require_parameters": True}, "usage": {"include": True}}, body)
+        if ref.effort:
+            body = merged(body, {"reasoning": {"effort": ref.effort}})
+    elif ref.effort:
+        body = merged(body, effort_params(OPENAI_CHAT, ref.effort))
+    return body
+
+
+class ChatCompletionsJudge:
+    """A model on an OpenAI-compatible endpoint as the judge, on Chat Completions like
+    its agent; its calls are recorded as OPENAI_CHAT (record_format). The reply must
+    follow the schema strictly: an endpoint that rejects `response_format` fails the
+    call, and the run stops (runner)."""
+
+    def __init__(self, ref: ModelRef, client: Any = None):
+        self._ref = ref
+        self._client = client or compatible_client(ref.endpoint)
+
+    async def complete(self, prompt: str, model: str, max_tokens: int, schema: dict, effort: str | None = None) -> Any:
+        # No output cap, as for OpenAI: reasoning models count thinking in it. The effort
+        # is the ref's, in the shape its endpoint takes (endpoint_body).
+        return await self._client.chat.completions.create(
+            model=self._ref.model_id,
+            messages=[{"role": "user", "content": prompt}],
+            response_format={"type": "json_schema", "json_schema": {"name": "grade", "strict": True, "schema": schema}},
+            extra_body=endpoint_body(self._ref),
         )
 
 
@@ -350,12 +393,17 @@ def gemini_texts(response: dict) -> list[dict]:
 
 # The API an LLM provider's calls go to, as a run's settings name it (runner.run_apis).
 # A decision provider has one API, named by the provider.
-_APIS = {ANTHROPIC: "anthropic_messages", OPENAI: OPENAI_RESPONSES, GEMINI: "gemini_interactions"}
+_APIS = {
+    ANTHROPIC: "anthropic_messages",
+    OPENAI: OPENAI_RESPONSES,
+    GEMINI: "gemini_interactions",
+    COMPATIBLE: "chat_completions",
+}
 
 
 def api_for(model: str) -> str:
-    """The API calls to `model` go to: anthropic_messages, openai_responses, or a decision
-    model's provider."""
+    """The API calls to `model` go to: anthropic_messages, openai_responses,
+    gemini_interactions, chat_completions (an endpoint's), or a decision model's provider."""
     provider = provider_for(model)
     return _APIS.get(provider, provider)
 
@@ -365,7 +413,9 @@ def record_format(model: str) -> str:
     return _FORMATS[provider_for(model)]
 
 
-def make_judge(provider: str) -> Judge | DecisionJudge:
+def make_judge(ref: ModelRef) -> Judge | DecisionJudge:
+    if ref.provider == COMPATIBLE:
+        return ChatCompletionsJudge(ref)
     judges = {
         ANTHROPIC: AnthropicJudge,
         OPENAI: OpenAIJudge,
@@ -374,13 +424,44 @@ def make_judge(provider: str) -> Judge | DecisionJudge:
         OPENAI_DECISIONS: OpenAIDecisionJudge,
         GOOGLE: GeminiDecisionJudge,
     }
-    return judges[provider]()
+    return judges[ref.provider]()
 
 
 def openai_client() -> Any:
     import openai
 
     return openai.AsyncOpenAI()
+
+
+# What the openai SDK reads from the environment when a client is built. For OpenAI's own
+# API that's right; sent to another server, it would hand it the OpenAI key, organization,
+# project and custom headers, so an endpoint's client is built without them.
+_OPENAI_ENV = (
+    "OPENAI_API_KEY",
+    "OPENAI_ADMIN_KEY",
+    "OPENAI_ORG_ID",
+    "OPENAI_PROJECT_ID",
+    "OPENAI_BASE_URL",
+    "OPENAI_CUSTOM_HEADERS",
+    "OPENAI_WEBHOOK_SECRET",
+)
+# The SDK needs some key; a local server that takes none gets this.
+NO_KEY = "no-key"
+
+
+def compatible_client(endpoint: Endpoint) -> Any:
+    """An OpenAI SDK client for an endpoint: its base_url and its own key, and nothing the
+    SDK would otherwise read from OPENAI_* variables."""
+    import os
+
+    import openai
+
+    key = os.environ.get(endpoint.api_key_env) if endpoint.api_key_env else None
+    saved = {name: os.environ.pop(name) for name in _OPENAI_ENV if name in os.environ}
+    try:
+        return openai.AsyncOpenAI(api_key=key or NO_KEY, base_url=endpoint.base_url)
+    finally:
+        os.environ.update(saved)
 
 
 def gemini_client() -> Any:
@@ -402,6 +483,15 @@ _PROVIDER_ERRORS = (
 _PROVIDER_NAMES = (("openai", "OpenAI"), ("typesafe_sdk", "TypeSafe"), ("google", "Google"), ("", "Anthropic"))
 
 
+def _endpoint_host(exc: BaseException) -> str | None:
+    """The server an OpenAI SDK error came from, when it isn't OpenAI's own API."""
+    request = getattr(exc, "request", None)
+    url = getattr(request, "url", None)
+    host = getattr(url, "netloc", b"")
+    host = host.decode() if isinstance(host, bytes) else str(host)
+    return host if host and not host.endswith("openai.com") else None
+
+
 def provider_error(exc: BaseException) -> str | None:
     """A provider's error for a model call (rejected, unauthorized, rate-limited,
     unreachable) as one line, or None when `exc` isn't one."""
@@ -417,6 +507,8 @@ def provider_error(exc: BaseException) -> str | None:
         return None
     module = type(exc).__module__
     name = next(label for prefix, label in _PROVIDER_NAMES if module.startswith(prefix))
+    if name == "OpenAI" and (host := _endpoint_host(exc)):
+        name = host  # an endpoint's error: openrouter.ai, localhost:11434
     body = getattr(exc, "body", None)
     if isinstance(body, list) and body:  # Google's Interactions API sends [{"error": {...}}]
         body = body[0]
