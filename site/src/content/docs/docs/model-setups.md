@@ -22,7 +22,8 @@ With no `grading_model`, the grading model follows the agent:
 
 A grading model from another provider or endpoint needs its own key too. Any grading model
 gets low effort unless you set one, except decision models, models that take no effort
-and models on endpoints other than OpenRouter.
+and models on endpoints other than OpenRouter. How each cost is counted:
+[What a run costs](/docs/running-evals/#what-a-run-costs).
 
 ## Checking which models run
 

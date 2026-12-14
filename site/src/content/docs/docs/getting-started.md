@@ -186,7 +186,8 @@ Every eval calls the model, and you pay the model provider for those calls. The 
 depends on the model, how many steps the agent takes for each question, and whether the
 grading method calls a model too. Check your provider's prices
 ([Anthropic](https://www.anthropic.com/pricing#api),
-[OpenAI](https://openai.com/api/pricing/)) and start with one eval:
+[OpenAI](https://openai.com/api/pricing/),
+[Gemini](https://aistudio.google.com/docs/pricing)) and start with one eval:
 `uv run honest-agent run --select <id>`. The report shows the tokens each eval used, so you can
 estimate the rest. Your warehouse may also charge for the queries the agent runs.
 :::

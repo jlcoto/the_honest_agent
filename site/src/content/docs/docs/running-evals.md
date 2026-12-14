@@ -24,7 +24,7 @@ Model: claude-haiku-5-5 · grading model: claude-sonnet-5-5 (low effort)
 [3/4] top_segment ............. PASS  accuracy 1.00 · provenance —     [6.1s]
 [4/4] top_nations_last_year ... PASS  accuracy 1.00 · provenance 1.00  [21.4s]
 Wrote 4 result(s) to ./honest_agent_results/results.duckdb
-Estimated cost: $0.025 (agent $0.008 · grading $0.018)
+Cost: $0.025 (agent $0.008 · grading $0.018)
 2/4 eval(s) below threshold this run:
   - revenue_q4: accuracy 0.00 < 0.8, provenance 0.50 < 0.7
   - order_total_2026: provenance 0.50 < 0.7
@@ -71,32 +71,47 @@ it again. Start with one eval, check what it cost, then run the rest.
 
 ### What a run costs
 
-After the results are written, `run` prints an estimate of what the run cost, with the
-agent and grading apart:
+After the results are written, `run` prints what the run cost, with the agent and
+grading apart:
 
 ```
-Estimated cost: $0.025 (agent $0.008 · grading $0.018)
+Cost: $0.025 (agent $0.008 · grading $0.018)
 ```
 
-It's an estimate: the token counts each call reports, times the provider's published
-prices. Your provider's bill is the real figure.
+Each model call is counted on its own, in one of two ways: billed or estimated.
 
-- **The prices** come from a table in honest-agent, checked against
-  [Claude's](https://platform.claude.com/docs/en/about-claude/pricing) and
-  [OpenAI's](https://developers.openai.com/api/docs/pricing) pricing pages for each
-  release. Nothing is downloaded during a run.
+- **Billed, for OpenRouter:** a model named `openrouter:<model id>` costs what OpenRouter
+  billed for each call, from the `usage.cost` on its response
+  ([usage accounting](https://openrouter.ai/docs/use-cases/usage-accounting)). It needs
+  no `prices:` entry, and it wins over one. See
+  [Bring your own model](/docs/bring-your-own-model/).
+- **Estimated, for every other model:** the token counts each call reports, times a price
+  per million tokens. Your provider's bill is the real figure.
+- **The prices** come from your [`prices:`](#your-own-prices) entry for the model if it
+  has one, else from a table built into honest-agent. The table is kept by hand and
+  checked against [Claude's](https://platform.claude.com/docs/en/about-claude/pricing),
+  [OpenAI's](https://developers.openai.com/api/docs/pricing) and
+  [Google's](https://aistudio.google.com/docs/pricing) pricing pages for each release,
+  with the date they were checked. Nothing is downloaded during a run, so a run uses the
+  prices of the honest-agent version you have installed, not the provider's prices that day.
+- **A model on another endpoint** (`<endpoint>:<model id>`, declared under `endpoints:`)
+  is estimated from its `prices:` entry, keyed by the full name in quotes. See
+  [Another server](/docs/bring-your-own-model/#another-server).
 - **Each kind of token has its own price:** input, input read from the cache, input
   written to it, and output, which includes thinking. Each call is priced on its own, so
   a call over a model's long-prompt threshold (Claude Haiku 5.5 above 100k tokens) gets
   the higher rate.
-- **Each result keeps its cost** at the prices of the day it ran, in the
-  `agent_cost_usd` and `grading_cost_usd` columns. A later price change, or a
-  `rebuild`, doesn't change it.
+- **A run can be partly billed and partly estimated.** The agent and the grading model are
+  priced apart, so an OpenRouter agent graded by a Claude model has a billed agent cost and
+  an estimated grading cost.
+- **Each result keeps its cost.** A run saves the prices it used with its settings, and
+  each result stores its cost in the `agent_cost_usd` and `grading_cost_usd` columns. A
+  `rebuild`, or a later change to the built-in table or to `prices:`, doesn't change it.
 - **A model with no price** is named instead of counted as $0, for example one newer
-  than your honest-agent:
+  than your honest-agent, or a model on another endpoint without a `prices:` entry:
 
   ```
-  Estimated cost: $0.008 for the agent · no price for the grading model claude-new-model; add it under prices: in honest_agent_config.yml
+  Cost: $0.008 for the agent · no price for the grading model claude-new-model; add it under prices: in honest_agent_config.yml
   ```
 
 #### Your own prices
@@ -122,7 +137,7 @@ prices:
 - **The name must match the model's**, ignoring case. A model id with a date on the end
   (`claude-sonnet-5-5-20261001`) also matches an entry without it.
 - **Your entries come first,** then the built-in table. An entry has one flat rate, with
-  no long-prompt rate.
+  no long-prompt rate. OpenRouter's billed cost comes before both.
 - **To check which price applies,** run `honest-agent debug`. Its Prices line says where
   each model's price comes from, so a typo shows up before you spend anything:
 

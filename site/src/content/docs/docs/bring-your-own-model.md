@@ -23,7 +23,7 @@ grading_model: claude-sonnet-5-5
   (or `--grading-model`). It can be on an endpoint too.
 - **Cost** is the billed cost OpenRouter reports on each response
   ([usage accounting](https://openrouter.ai/docs/use-cases/usage-accounting)), so no
-  `prices:` entry is needed.
+  `prices:` entry is needed. See [What a run costs](/docs/running-evals/#what-a-run-costs).
 - **Tools and the grading schema are required.** Every call asks OpenRouter to use only
   hosts that support the request's parameters (`provider.require_parameters`), so the
   tools and the grading model's JSON schema are never dropped silently
@@ -88,7 +88,7 @@ haven't been tested with honest-agent yet.
 
 - **Cost** comes from `prices:`, keyed by the full name in quotes. Without an entry, the
   run and the report show the model as unpriced, never as $0. For a local server you can
-  set it to 0.
+  set it to 0. See [What a run costs](/docs/running-evals/#what-a-run-costs).
 - **Effort** is sent as `reasoning_effort`, which the server may ignore; `run` warns once
   when it's set. A grading model here gets no effort by default.
 - `debug` names each endpoint, and warns when one is plain `http://` to another machine.
