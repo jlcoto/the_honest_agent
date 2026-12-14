@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 
 from .llm import response_cache_tokens, response_tokens
 
-PRICES_AS_OF = "2026-12-02"
+PRICES_AS_OF = "2026-12-14"
 
 
 @dataclass(frozen=True)
@@ -66,6 +66,7 @@ BUILT_IN: dict[str, Price] = {
     "claude-sonnet-4-5": Price(3.00, 15.00, 0.30, 3.75),
     "claude-haiku-4-5": Price(1.00, 5.00, 0.10, 1.25),
     # OpenAI: input, output, cached input; long prompts are those over 272k input tokens.
+    "gpt-6.3-astra": Price(8.00, 40.00, 0.40, 0.0, **_long(272_000, 16.00, 60.00, 0.80, 0.0)),
     "gpt-6.2-astra": Price(8.00, 40.00, 0.40, 0.0, **_long(272_000, 16.00, 60.00, 0.80, 0.0)),
     "gpt-6.2-sol": Price(2.00, 10.00, 0.10, 0.0, **_long(272_000, 4.00, 15.00, 0.20, 0.0)),
     "gpt-6-luna": Price(0.10, 0.50, 0.01, 0.0, **_long(272_000, 0.20, 0.75, 0.02, 0.0)),

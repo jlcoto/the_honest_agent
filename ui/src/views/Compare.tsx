@@ -368,6 +368,7 @@ export function Compare({
               rows={heatRows}
               columns={columns}
               formatCost={smallUsd}
+              costLabel="Cost"
               cellWidth={56}
               onCellClick={(row, column) => {
                 const evalId = (row as ReturnType<typeof evalHeatRow>).eval_id
