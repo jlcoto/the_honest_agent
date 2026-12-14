@@ -24,6 +24,23 @@ A grading model from another provider or endpoint needs its own key too. Any gra
 gets low effort unless you set one, except decision models, models that take no effort
 and models on endpoints other than OpenRouter.
 
+## Checking which models run
+
+When in doubt, `honest-agent debug` prints the models a run would use, without calling
+any of them. Give it the same `--target` and model flags as `run`:
+
+```bash
+honest-agent debug --target sales-agent
+```
+
+```
+Variables      OK       ANTHROPIC_API_KEY set; model claude-haiku-5-5 (low effort), grading model claude-sonnet-5-5 (medium effort)
+```
+
+It names the agent and the grading model (one per method when they differ), each one's
+effort, the keys they need, where each price comes from, and each endpoint with its
+`request`. A model's own `request`, such as a pin, isn't shown.
+
 ## One provider
 
 **Defaults only.** No `model` at all: honest-agent picks the agent from the one key it
