@@ -6,6 +6,14 @@ its notes start with what changed and what to do. A patch version (0.1.0 ->
 
 ## Unreleased
 
+- **Costs say "Cost" now, not "Est. cost", and the (i) opens on click** with a short note
+  and a link to [What a run costs](https://thehonestagent.dev/docs/running-evals/#what-a-run-costs):
+  a model on OpenRouter costs what OpenRouter billed, any other model is estimated. `run`
+  prints `Cost:` instead of `Estimated cost:`. A result page names the OpenRouter host
+  that served each call, in the Trace and on the Grading card.
+- **Only OpenRouter's billed cost is trusted.** A `usage.cost` from another endpoint was
+  read as billed too; now that endpoint's calls are priced from `prices:`, or unpriced.
+  `debug` names OpenRouter's billed cost even when the model also has a `prices:` entry.
 - **Breaking: effort is set on the model now.** The config file's `effort` and
   `grading_effort` keys stop `run` with the lines to write instead: the model's long form,
   `model: {id: claude-haiku-5-5, effort: medium}`, and the same for `grading_model` (or for

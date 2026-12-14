@@ -10,9 +10,9 @@ from types import SimpleNamespace as NS
 
 import pytest
 from click.testing import CliRunner
-from recorded import definition, record
+from recorded import SETTINGS, definition, record
 
-from honest_agent.cli import Models, endpoint_lines, main
+from honest_agent.cli import Models, endpoint_lines, main, price_sources
 from honest_agent.config_file import ConfigError, load_config
 from honest_agent.derive import derive_result, step_details
 from honest_agent.grading import GRADING_SCHEMAS, score
@@ -362,6 +362,8 @@ def test_billed_cost_and_the_serving_host_come_from_the_response(tmp_path: Path)
             ("model_call", OPENAI_CHAT, {"model": "qwen/qwen3-coder"}, _chat("2297", cost=0.0002, host="Together")),
         ],
         eval_definition=definition(grading_method="contains", expected_answer="2297"),
+        model="openrouter:qwen/qwen3-coder",
+        settings=SETTINGS | saved_endpoints(ModelRef("openrouter:qwen/qwen3-coder", None, OPENROUTER_ENDPOINT), {}),
     )
     con = connect(path)
     try:
@@ -371,10 +373,33 @@ def test_billed_cost_and_the_serving_host_come_from_the_response(tmp_path: Path)
 
     assert row["agent_cost_usd"] == pytest.approx(0.0006)  # billed, with no price saved
     steps = json.loads(row["step_details"])["steps"]
-    assert [(s["served_by"], s["cost_usd"]) for s in steps] == [("DeepInfra", 0.0004), ("Together", 0.0002)]
+    assert [(s["served_by"], s["cost_usd"], s["billed"]) for s in steps] == [
+        ("DeepInfra", 0.0004, True),
+        ("Together", 0.0002, True),
+    ]
     trace = json.loads(row["agent_trace"])
     blocks = [b for m in trace if isinstance(m["content"], list) for b in m["content"]]
     assert {"type": "tool_use", "id": "c1", "name": "execute_query", "input": {"invalid_json": "{oops"}} in blocks
+
+
+def test_only_openrouter_costs_are_billed(tmp_path: Path):
+    """Another server's usage.cost isn't trusted: its calls are priced from prices:, or unpriced."""
+    path = str(tmp_path / "results.duckdb")
+    record(
+        path,
+        [("model_call", OPENAI_CHAT, {"model": "qwen3"}, _chat("2297", cost=0.5))],
+        eval_definition=definition(grading_method="contains", expected_answer="2297"),
+        model="local:qwen3",
+        settings=SETTINGS | saved_endpoints(ModelRef("local:qwen3", None, LOCAL), {}),
+    )
+    con = connect(path)
+    try:
+        row = derive_result(con, "r1").row
+    finally:
+        con.close()
+
+    assert row["agent_cost_usd"] is None
+    assert json.loads(row["step_details"])["steps"][0]["billed"] is False
 
 
 def test_an_unpriced_endpoint_call_without_a_billed_cost_has_no_cost():
@@ -470,6 +495,16 @@ def test_debug_shows_an_endpoints_request_as_written(monkeypatch: pytest.MonkeyP
         ),
         ("local at http://localhost:11434/v1, no key", None),
     ]
+
+
+def test_debug_names_openrouters_billed_cost_even_with_a_prices_entry(tmp_path: Path):
+    config = _config(
+        tmp_path,
+        'model: openrouter:qwen/qwen3-coder\nprices:\n  "openrouter:qwen/qwen3-coder": {input: 1, output: 2}\n',
+    )
+    models = Models(ModelRef("openrouter:qwen/qwen3-coder", None, OPENROUTER_ENDPOINT), {}, False, False)
+
+    assert price_sources(models, config) == "openrouter:qwen/qwen3-coder billed by openrouter per call"
 
 
 # -- reading a judge's reply --

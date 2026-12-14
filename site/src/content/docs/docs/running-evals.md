@@ -78,7 +78,7 @@ grading apart:
 Cost: $0.025 (agent $0.008 · grading $0.018)
 ```
 
-Each model call is counted on its own, in one of two ways: billed or estimated.
+A call's cost is either billed or estimated:
 
 - **Billed, for OpenRouter:** a model named `openrouter:<model id>` costs what OpenRouter
   billed for each call, from the `usage.cost` on its response

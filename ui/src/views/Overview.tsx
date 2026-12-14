@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { COST_NOTE } from '../components/CostInfo'
+import { CostInfo } from '../components/CostInfo'
 import { InfoLabel } from '../components/InfoLabel'
 import { PageHeader } from '../components/PageHeader'
 import { EvalLabel } from '../components/EvalLabel'
@@ -111,13 +111,11 @@ function PassCard({ label, runs, count, unchecked }: { label: ReactNode; runs: R
   )
 }
 
-/** The latest run's estimated cost, its change since the run before (a rise in red), and the cost over the runs
+/** The latest run's cost, its change since the run before (a rise in red), and the cost over the runs
  * as a sparkline, scaled from 0 to the dearest run. */
 function CostCard({ runs }: { runs: Run[] }) {
   const label = (
-    <InfoLabel note={COST_NOTE} side="bottom">
-      Est. cost
-    </InfoLabel>
+    <CostInfo side="bottom">Cost</CostInfo>
   )
   const latest = runs[runs.length - 1]
   const cost = runCost(latest)

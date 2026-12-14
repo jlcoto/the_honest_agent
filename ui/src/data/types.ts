@@ -79,6 +79,8 @@ interface LlmGradingCall {
   output_tokens: number
   thinking_tokens: number | null
   duration_ms: number | null
+  served_by?: string | null // the host that served the call, on OpenRouter
+  billed?: boolean // its cost is what the endpoint billed, not an estimate
 }
 
 /** A decision model's call: a yes/no question, its P(yes), and no text or reason. */
@@ -96,7 +98,7 @@ export interface DecisionGradingCall {
 }
 
 export interface StepDetails {
-  steps: { input_tokens: number; output_tokens: number; duration_ms: number | null; stop_reason: string | null; cost_usd?: number | null }[]
+  steps: { input_tokens: number; output_tokens: number; duration_ms: number | null; stop_reason: string | null; cost_usd?: number | null; served_by?: string | null; billed?: boolean }[]
   tool_ms: Record<string, number | null> // each tool call's duration, by tool_use id
 }
 

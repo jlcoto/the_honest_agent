@@ -63,7 +63,7 @@ left out of every count and named apart: "2 stopped with an error".
 Each page shows what the runs cost, as stored with each result. A model on OpenRouter
 costs what OpenRouter billed for each call; any other model's cost is estimated, as token
 counts × the prices the run used. A run can be partly each: an OpenRouter agent with a
-Claude grading model, say. The (i) next to a cost says so, and links to
+Claude grading model, say. Click the (i) next to a cost for a short note and a link to
 [What a run costs](/docs/running-evals/#what-a-run-costs), which has the details. A run
 with a model that has no price, or from before honest-agent stored costs, shows no cost or
 "Not recorded".
