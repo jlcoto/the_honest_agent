@@ -4,7 +4,9 @@ from flags, environment variables or built-in defaults, as before.
 
     results_path: ./honest_agent_results/results.duckdb   # shared by every target
     model: claude-haiku-5-5                               # can be overridden per target
-    grading_model: claude-sonnet-5-5                      # so can this, effort and grading_effort;
+    grading_model:                                        # so can this; a name, or the long form
+      id: claude-sonnet-5-5
+      effort: low
                                                           # or one per method: {extract_match: ..., llm_judge: ...}
     default_target: demo
     targets:
@@ -18,6 +20,14 @@ from flags, environment variables or built-in defaults, as before.
         max_tool_steps: 10
     prices:                                               # optional: USD per million tokens
       claude-new-model: {input: 3.00, output: 15.00}        # for models the built-in table lacks
+    endpoints:                                            # optional: OpenAI-compatible servers
+      local:                                              # models on it: local:<model id>
+        base_url: http://localhost:11434/v1
+        api_key_env: LOCAL_API_KEY                        # names the variable; optional
+
+A model is a name, or the long form {id, effort, request}: `request` is merged into each
+call (on top of its endpoint's `request`), for a model on an endpoint only. A target's
+model replaces the top-level one whole. openrouter is built in: openrouter:<model id>.
 
 Precedence, per setting: command-line flag > environment variable > this file > built-in
 default (applied in cli.py). Relative paths are resolved from the file's own folder, so a
@@ -43,14 +53,15 @@ from typing import Any
 
 import yaml
 
+from .models import BUILT_IN_ENDPOINTS, ENDPOINT_KINDS, OPENAI_DECISIONS_PREFIX, Endpoint, merged
 from .prices import CUSTOM_PRICE_KEYS
 
 CONFIG_FILE_NAME = "honest_agent_config.yml"
 EXAMPLE_CONFIG_FILE_NAME = "honest_agent_config.example.yml"
 
 # Settings any target can set, or the top level can set for every target.
-_SHARED_KEYS = {"model", "grading_model", "effort", "grading_effort", "max_tool_steps", "tool_timeout"}
-_TOP_LEVEL_KEYS = _SHARED_KEYS | {"results_path", "default_target", "targets", "prices"}
+_SHARED_KEYS = {"model", "grading_model", "max_tool_steps", "tool_timeout"}
+_TOP_LEVEL_KEYS = _SHARED_KEYS | {"results_path", "default_target", "targets", "prices", "endpoints"}
 # results_path stays top-level only: every agent's results go in one file, so one report
 # covers every agent.
 _TARGET_KEYS = _SHARED_KEYS | {
@@ -67,6 +78,9 @@ _TARGET_KEYS = _SHARED_KEYS | {
 }
 # grading_model can name one model per grading method instead of one for both.
 GRADING_METHODS = ("extract_match", "llm_judge")
+# A model's long form: {id: claude-sonnet-5-5, effort: low, request: {...}}.
+MODEL_KEYS = ("id", "effort", "request")
+_ENDPOINT_KEYS = {"base_url", "api_key_env", "request", "kind"}
 _PATH_KEYS = {"results_path", "evals_dir"}
 _INT_KEYS = {"max_tool_steps", "tool_timeout"}
 
@@ -95,6 +109,8 @@ class Config:
     shared: dict[str, Any]
     # `prices:`, by model name: USD per million tokens (prices.py).
     prices: dict[str, dict[str, float]] = field(default_factory=dict)
+    # `endpoints:` by name, with the built-in openrouter.
+    endpoints: dict[str, Endpoint] = field(default_factory=lambda: dict(BUILT_IN_ENDPOINTS))
 
     def target(self, name: str | None) -> Target:
         """The named target, else `default_target`, else the only target if there is one."""
@@ -149,11 +165,13 @@ def load_config(path: Path) -> Config:
         raise ConfigError(yaml_error(path.name, exc)) from exc
     if not isinstance(doc, dict):
         raise ConfigError(f"{path.name} must be a mapping of settings.")
+    _check_flat_effort(doc, path.name)
     _check_keys(doc, _TOP_LEVEL_KEYS, f"{path.name}")
-    _check_grading_model(doc.get("grading_model"), path.name)
+    _check_models(doc, path.name)
     raw_targets = doc.get("targets")
     prices = _prices(doc.get("prices"), path.name)
-    rest = {k: v for k, v in doc.items() if k not in ("targets", "prices")}
+    endpoints = _endpoints(_render_value(doc.get("endpoints"), f"endpoints in {path.name}"), path.name)
+    rest = {k: v for k, v in doc.items() if k not in ("targets", "prices", "endpoints")}
     doc = {**_render(rest, path.name), "targets": raw_targets}
 
     base = path.parent
@@ -161,8 +179,9 @@ def load_config(path: Path) -> Config:
     for name, settings in (doc.get("targets") or {}).items():
         settings = settings or {}
         where = f"target {name!r} in {path.name}"
+        _check_flat_effort(settings, where)
         _check_keys(settings, _TARGET_KEYS, where)
-        _check_grading_model(settings.get("grading_model"), where)
+        _check_models(settings, where)
         if settings.get("mcp_command") and settings.get("mcp_url"):
             raise ConfigError(f"Set either mcp_command or mcp_url in {where}, not both.")
         targets[str(name)] = settings
@@ -181,7 +200,81 @@ def load_config(path: Path) -> Config:
         targets=targets,
         shared={key: doc[key] for key in _SHARED_KEYS if key in doc},
         prices=prices,
+        endpoints=endpoints,
     )
+
+
+def _check_flat_effort(settings: dict, where: str) -> None:
+    """`effort` and `grading_effort` are set on their model now; the old keys stop the run
+    with the long form to write instead."""
+    for key, model_key in (("effort", "model"), ("grading_effort", "grading_model")):
+        if key not in settings:
+            continue
+        model = settings.get(model_key)
+        if isinstance(model, dict) and not set(model) & set(MODEL_KEYS):
+            rewrite = f"add effort: {settings[key]} to each method's model under {model_key}"
+        else:
+            name = model.get("id") if isinstance(model, dict) else model
+            rewrite = f"write\n  {model_key}:\n    id: {name or '<model>'}\n    effort: {settings[key]}"
+        raise ConfigError(
+            f"{key} in {where} is set on the model now: {rewrite}\n"
+            f"(--{key.replace('_', '-')} still sets it for one run.)"
+        )
+
+
+def _check_models(settings: dict, where: str) -> None:
+    if "model" in settings:
+        _check_model(settings["model"], f"model in {where}")
+    _check_grading_model(settings.get("grading_model"), where)
+
+
+def _check_model(value: Any, where: str) -> None:
+    """A model is a name, or the long form {id, effort, request}."""
+    if isinstance(value, str) and value:
+        return
+    if not isinstance(value, dict):
+        raise ConfigError(f"{where} must be a model name, or {{id: <model>, effort: ..., request: ...}}; got {value!r}")
+    _check_keys(value, set(MODEL_KEYS), where)
+    if not isinstance(value.get("id"), str) or not value["id"]:
+        raise ConfigError(f"{where} needs id: the model's name.")
+    if "request" in value and not isinstance(value["request"], dict):
+        raise ConfigError(f"request in {where} must be a mapping of request settings.")
+
+
+def _endpoints(section: Any, name: str) -> dict[str, Endpoint]:
+    """`endpoints:`: each OpenAI-compatible server's base_url, the variable its key is in,
+    request settings for every call, and its kind. An `openrouter` entry adds to the
+    built-in one."""
+    endpoints = dict(BUILT_IN_ENDPOINTS)
+    if section is None:
+        return endpoints
+    if not isinstance(section, dict):
+        raise ConfigError(f"endpoints in {name} must map endpoint names to their settings.")
+    for key, values in section.items():
+        where = f"endpoints.{key} in {name}"
+        key = str(key)
+        if key.lower() == OPENAI_DECISIONS_PREFIX.rstrip(":") or ":" in key or not key:
+            raise ConfigError(f"{key!r} can't name an endpoint in {name}: pick another name.")
+        if not isinstance(values, dict):
+            raise ConfigError(f"{where} must set base_url (and optionally api_key_env, request, kind).")
+        _check_keys(values, _ENDPOINT_KEYS, where)
+        built_in = BUILT_IN_ENDPOINTS.get(key)
+        base_url = values.get("base_url") or (built_in.base_url if built_in else None)
+        if not isinstance(base_url, str) or not base_url:
+            raise ConfigError(f"{where} needs base_url, e.g. http://localhost:11434/v1.")
+        request = values.get("request") or {}
+        if not isinstance(request, dict):
+            raise ConfigError(f"request in {where} must be a mapping of request settings.")
+        kind = values.get("kind", built_in.kind if built_in else None)
+        if kind is not None and kind not in ENDPOINT_KINDS:
+            raise ConfigError(f"kind in {where} must be {' or '.join(ENDPOINT_KINDS)}; got {kind!r}.")
+        api_key_env = values.get("api_key_env", built_in.api_key_env if built_in else None)
+        if api_key_env is not None and not isinstance(api_key_env, str):
+            raise ConfigError(f"api_key_env in {where} names a variable; got {api_key_env!r}.")
+        endpoints[key] = Endpoint(
+            key, base_url, api_key_env, merged(built_in.request if built_in else {}, request), kind
+        )
+    return endpoints
 
 
 def _prices(section: Any, name: str) -> dict[str, dict[str, float]]:
@@ -278,18 +371,27 @@ def _env_var_names(value: Any) -> list[str]:
 
 
 def _check_grading_model(value: Any, where: str) -> None:
-    """grading_model is one model name, or a mapping from grading method to model name."""
-    if value is None or isinstance(value, str):
+    """grading_model is one model (a name or the long form), or a mapping from grading
+    method to model; `id` says which, and both at once is an error."""
+    if value is None:
         return
-    if not isinstance(value, dict):
+    per_method = isinstance(value, dict) and bool(set(value) & set(GRADING_METHODS))
+    if per_method and "id" in value:
         raise ConfigError(
-            f"grading_model in {where} must be a model name, or one per method: "
-            f"{{{', '.join(f'{m}: <model>' for m in GRADING_METHODS)}}}."
+            f"grading_model in {where} sets both id and {', '.join(m for m in GRADING_METHODS if m in value)}: "
+            "use id for one model, or one model per method."
         )
+    if not per_method:
+        if not isinstance(value, (str, dict)):
+            raise ConfigError(
+                f"grading_model in {where} must be a model name, or one per method: "
+                f"{{{', '.join(f'{m}: <model>' for m in GRADING_METHODS)}}}."
+            )
+        _check_model(value, f"grading_model in {where}")
+        return
     _check_keys(value, set(GRADING_METHODS), f"grading_model in {where}")
     for method, model in value.items():
-        if not isinstance(model, str) or not model:
-            raise ConfigError(f"grading_model.{method} in {where} must be a model name; got {model!r}.")
+        _check_model(model, f"grading_model.{method} in {where}")
 
 
 def _check_keys(settings: dict, allowed: set[str], where: str) -> None:

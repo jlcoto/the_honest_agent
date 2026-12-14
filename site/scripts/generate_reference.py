@@ -41,25 +41,28 @@ SETTINGS = {
         "`output`, and optionally `cache_read` and `cache_write`, in USD per million tokens. See "
         "[What a run costs](/docs/running-evals/#what-a-run-costs).",
     ),
-    "model": ("both", "The model that plays the agent. Default: chosen from the API key you have."),
+    "endpoints": (
+        "top",
+        "OpenAI-compatible servers models can run on, by name: `base_url`, and optionally `api_key_env` (the "
+        "variable that holds its key), `request` (settings sent with every call) and `kind: openrouter`. "
+        "`openrouter` is built in. See [Bring your own model](/docs/bring-your-own-model/).",
+    ),
+    "model": (
+        "both",
+        "The model that plays the agent: a name, or `{id: ..., effort: ..., request: ...}`. `effort` is how much "
+        "it thinks before it answers (`low`, `medium` or `high`; default: none is sent, so the provider's default "
+        "applies); `request` is for a model on an endpoint. A target's `model` replaces the top-level one whole. "
+        "Default: chosen from the API key you have.",
+    ),
     "grading_model": (
         "both",
         "The model for grading: it pulls the value out for `extract_match` and judges the answer for "
-        "`llm_judge` (`contains` uses none). One model for both, or one per method: `{extract_match: ..., "
-        "llm_judge: ...}`, where `llm_judge` can be a decision model. Default: `claude-sonnet-5-5` for a Claude "
-        "agent, `gpt-6.2-sol` for an OpenAI one, `gemini-4-hydrogen` for a Gemini one. See [Choosing the grading model]"
+        "`llm_judge` (`contains` uses none). A name or `{id, effort, request}` for both, or one per method: "
+        "`{extract_match: ..., llm_judge: ...}`, where `llm_judge` can be a decision model. Its `effort` "
+        "defaults to `low`; models that take none, decision models and endpoints other than OpenRouter get none. "
+        "Default: `claude-sonnet-5-5` for a Claude agent, `gpt-6.2-sol` for an OpenAI one, `gemini-4-hydrogen` "
+        "for a Gemini one; none for a model on an endpoint. See [Choosing the grading model]"
         "(/docs/writing-evals/#choosing-the-grading-model).",
-    ),
-    "effort": (
-        "both",
-        "How much the agent's model thinks before it answers: `low`, `medium` or `high`. Default: none is "
-        "sent, so the provider's default applies.",
-    ),
-    "grading_effort": (
-        "both",
-        "How much the grading model thinks, for both `extract_match` and `llm_judge`: `low`, `medium` or "
-        "`high`. Default: `low`, for the default grading model and one you choose. Models that take no "
-        "effort setting, and decision models, get none.",
     ),
     "max_tool_steps": (
         "both",

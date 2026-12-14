@@ -21,6 +21,7 @@ from recorded import (
 
 from honest_agent.derive import derive_result
 from honest_agent.grading import STEP_LIMIT
+from honest_agent.models import ModelRef
 from honest_agent.raw import RunRecorder
 from honest_agent.runner import eval_loop
 from honest_agent.storage import connect
@@ -75,12 +76,11 @@ def test_an_eval_out_of_steps_makes_no_grading_call_and_fails_as_not_graded(tmp_
             eval_loop(
                 _AgentThatNeverAnswers(2),
                 evals,
-                {"llm_judge": "claude-judge"},
+                {"llm_judge": ModelRef("claude-judge", "low")},
                 {"claude-judge": judge},
                 "run_1",
                 recorder,
                 con,
-                "low",
             )
         )
         kinds = [k for (k,) in con.execute("select kind from raw.events order by seq").fetchall()]

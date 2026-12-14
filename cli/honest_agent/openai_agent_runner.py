@@ -48,6 +48,18 @@ def _input_item(item: Any) -> dict:
     return item.model_dump(mode="json", exclude_unset=True)
 
 
+def invalid_arguments(raw: str) -> dict:
+    """Tool call arguments that weren't valid JSON, kept as the model wrote them."""
+    return {"invalid_json": raw}
+
+
+async def _failed_tool_call(message: str) -> Any:
+    """A tool result that failed, shaped like the MCP server's."""
+    from types import SimpleNamespace
+
+    return SimpleNamespace(content=[SimpleNamespace(type="text", text=message)], isError=True)
+
+
 class OpenAIResponsesAgentClient(AgentClient):
     """GPT as the agent on the Responses API, with the tools of a live, already-connected
     `mcp.Client`. Nothing is stored at OpenAI between steps (`store: false`): each call
@@ -128,9 +140,11 @@ class OpenAIResponsesAgentClient(AgentClient):
 
 
 class OpenAIMCPAgentClient(AgentClient):
-    """GPT as the agent on Chat Completions, with the tools of a live, already-connected
-    `mcp.Client`. Not used for OpenAI's own models (OpenAIResponsesAgentClient is): the
-    ones that think can't call tools here with an effort set."""
+    """A model on an OpenAI-compatible endpoint (OpenRouter, a local server) as the agent,
+    on Chat Completions, with the tools of a live, already-connected `mcp.Client`. Not
+    used for OpenAI's own models (OpenAIResponsesAgentClient is): the ones that think
+    can't call tools here with an effort set. `extra_body` carries the endpoint's request
+    settings and the effort in its shape (llm.endpoint_body)."""
 
     def __init__(
         self,
@@ -142,6 +156,7 @@ class OpenAIMCPAgentClient(AgentClient):
         cache_key: str | None = None,
         effort: str | None = None,
         client: Any = None,
+        extra_body: dict | None = None,
     ):
         self._openai = client or openai_client()
         self._mcp = mcp_client
@@ -155,7 +170,10 @@ class OpenAIMCPAgentClient(AgentClient):
         self._optional = {"prompt_cache_key": cache_key} if cache_key else {}
         # Unset: nothing is sent, and the model runs at the provider's default effort.
         self._effort = effort
-        self._optional |= effort_params(OPENAI_CHAT, effort)
+        if extra_body is not None:
+            self._optional["extra_body"] = extra_body  # the effort is in it, if set
+        else:
+            self._optional |= effort_params(OPENAI_CHAT, effort)
 
     async def run(self, prompt: str, record: EvalRecorder) -> None:
         chat: list[dict] = [{"role": "user", "content": prompt}]
@@ -202,12 +220,19 @@ class OpenAIMCPAgentClient(AgentClient):
                 return
 
             for call in calls:
-                arguments = json.loads(call.function.arguments or "{}")
+                try:
+                    arguments = json.loads(call.function.arguments or "{}")
+                    pending = self._mcp.call_tool(call.function.name, arguments)
+                except json.JSONDecodeError:
+                    # A model that writes broken JSON gets a failed tool call back, as from
+                    # the server, and can try again; the server is never called.
+                    arguments = invalid_arguments(call.function.arguments)
+                    pending = _failed_tool_call(f"The arguments weren't valid JSON: {call.function.arguments}")
                 result = await record.call(
                     "tool_call",
                     MCP_TOOL,
                     {"tool_use_id": call.id, "name": call.function.name, "arguments": arguments},
-                    self._mcp.call_tool(call.function.name, arguments),
+                    pending,
                 )
                 result_text = "\n".join(
                     block.text for block in result.content if getattr(block, "type", None) == "text"

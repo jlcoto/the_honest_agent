@@ -7,6 +7,7 @@ llm.py makes the calls; this module only decides.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 ANTHROPIC = "anthropic"
 OPENAI = "openai"
@@ -16,6 +17,9 @@ GEMINI = "gemini"
 TYPESAFE = "typesafe"
 OPENAI_DECISIONS = "openai_decisions"
 GOOGLE = "google"
+# A model behind an OpenAI-compatible endpoint (OpenRouter, a local server), written
+# <endpoint>:<model id>: openrouter:qwen/qwen3-coder.
+COMPATIBLE = "compatible"
 DECISION_PROVIDERS = (TYPESAFE, OPENAI_DECISIONS, GOOGLE)
 API_KEY_ENV = {
     ANTHROPIC: "ANTHROPIC_API_KEY",
@@ -35,7 +39,79 @@ OPENAI_DECISIONS_PREFIX = "decision:"
 # typo, or a model from a provider honest-agent doesn't support, so it stops the run.
 KNOWN_PREFIXES = ("claude-", "gemini-", "jev-", OPENAI_DECISIONS_PREFIX, *_OPENAI_PREFIXES)
 # How messages name the providers whose models can be the agent.
-PROVIDER_NAMES = {ANTHROPIC: "Anthropic", OPENAI: "OpenAI", GEMINI: "Google"}
+PROVIDER_NAMES = {ANTHROPIC: "Anthropic", OPENAI: "OpenAI", GEMINI: "Google", COMPATIBLE: "endpoint"}
+
+# The endpoint honest-agent knows without a config entry. Its kind turns on what only
+# OpenRouter does: the billed cost on each response, `provider` routing settings, and
+# effort as `reasoning: {effort}`.
+OPENROUTER = "openrouter"
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
+ENDPOINT_KINDS = (OPENROUTER,)
+
+
+@dataclass
+class Endpoint:
+    """An OpenAI-compatible endpoint models can run on, from `endpoints:` in the config
+    file or built in (openrouter). The key is named, never stored."""
+
+    name: str
+    base_url: str
+    api_key_env: str | None = None  # None: a local server that takes no key
+    request: dict = field(default_factory=dict)  # sent with every call to a model on it
+    kind: str | None = None  # openrouter, or None for any other server
+
+    @property
+    def reports_cost(self) -> bool:
+        """Whether each response carries its billed cost (`usage.cost`)."""
+        return self.kind == OPENROUTER
+
+
+BUILT_IN_ENDPOINTS = {OPENROUTER: Endpoint(OPENROUTER, OPENROUTER_URL, "OPENROUTER_API_KEY", kind=OPENROUTER)}
+
+
+@dataclass
+class ModelRef:
+    """A model as a run uses it, resolved once from the flags and the config file: its
+    name as written, the effort sent to it (None: none is sent), and for a model on an
+    endpoint, the endpoint and the request settings merged from it and the model."""
+
+    name: str
+    effort: str | None = None
+    endpoint: Endpoint | None = None
+    request: dict = field(default_factory=dict)
+
+    @property
+    def provider(self) -> str:
+        return provider_for(self.name)
+
+    @property
+    def model_id(self) -> str:
+        """The name the provider knows the model by: without the endpoint for an endpoint model."""
+        return split_endpoint(self.name)[1] if self.endpoint else self.name
+
+
+def merged(base: dict, extra: dict) -> dict:
+    """`extra` on top of `base`, nested mappings merged key by key: a model's request
+    settings on top of its endpoint's."""
+    result = dict(base)
+    for key, value in extra.items():
+        both = isinstance(value, dict) and isinstance(result.get(key), dict)
+        result[key] = merged(result[key], value) if both else value
+    return result
+
+
+def pinned(ref: ModelRef) -> bool:
+    """Whether an OpenRouter model is held to the hosts it names: `provider.order` with
+    `allow_fallbacks: false`. Unpinned, OpenRouter picks the host per call."""
+    routing = ref.request.get("provider") or {}
+    return bool(routing.get("order")) and routing.get("allow_fallbacks") is False
+
+
+def split_endpoint(model: str) -> tuple[str, str]:
+    """`openrouter:qwen/qwen3-coder:free` -> (openrouter, qwen/qwen3-coder:free): on the
+    first colon only, since model ids can hold one."""
+    endpoint, _, model_id = model.partition(":")
+    return endpoint, model_id
 
 
 class UnknownModel(ValueError):
@@ -43,14 +119,18 @@ class UnknownModel(ValueError):
 
     def __init__(self, model: str):
         prefixes = f"{', '.join(KNOWN_PREFIXES[:-1])} or {KNOWN_PREFIXES[-1]}"
-        super().__init__(f"honest-agent doesn't recognise the model {model}. Supported models start with {prefixes}.")
+        super().__init__(
+            f"honest-agent doesn't recognise the model {model}. Supported models start with {prefixes}, "
+            "or name an endpoint: openrouter:<model id>."
+        )
 
 
 def provider_for(model: str) -> str:
     """The provider behind a model name: Anthropic for claude-*, TypeSafe for jev-*, Google's
     Decisions API for gemini-decision-*, Google's Gemini for the other gemini-* names,
     OpenAI's Decisions API for decision:<model>, OpenAI for GPT/o-series names
-    (gpt-5.4-mini, o3, ...). Raises UnknownModel for any other name."""
+    (gpt-5.4-mini, o3, ...), an endpoint for <endpoint>:<model id> (whether that endpoint
+    exists is checked when the config resolves). Raises UnknownModel for any other name."""
     name = model.lower()
     if name.startswith("claude-"):
         return ANTHROPIC
@@ -64,12 +144,20 @@ def provider_for(model: str) -> str:
         return OPENAI_DECISIONS
     if name.startswith(_OPENAI_PREFIXES):
         return OPENAI
+    if _is_endpoint_name(name):
+        return COMPATIBLE
     raise UnknownModel(model)
 
 
+def _is_endpoint_name(name: str) -> bool:
+    endpoint, _, model_id = name.partition(":")
+    return bool(endpoint and model_id) and not name.startswith(KNOWN_PREFIXES)
+
+
 def is_known(model: str) -> bool:
-    """Whether `model` starts like a name of a provider honest-agent supports."""
-    return model.lower().startswith(KNOWN_PREFIXES)
+    """Whether `model` starts like a name of a provider honest-agent supports, or is
+    written <endpoint>:<model id>."""
+    return model.lower().startswith(KNOWN_PREFIXES) or _is_endpoint_name(model.lower())
 
 
 def is_decision_model(model: str) -> bool:
@@ -148,7 +236,7 @@ def tier(model: str) -> int | None:
     """`model`'s tier within its provider (Haiku < Sonnet < Opus; Luna < Sol < Astra), or
     None when the name doesn't say."""
     name = model.lower()
-    return next((rank for word, rank in _TIERS[provider_for(model)] if word in name), None)
+    return next((rank for word, rank in _TIERS.get(provider_for(model), ()) if word in name), None)
 
 
 def looks_less_capable(grading_model: str, model: str) -> bool:

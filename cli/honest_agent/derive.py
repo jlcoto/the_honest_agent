@@ -31,6 +31,7 @@ from .llm import (
     response_tokens,
     served_model,
 )
+from .openai_agent_runner import invalid_arguments
 from .prices import Price, call_cost
 from .provenance import check_provenance
 from .raw import honest_agent_version
@@ -108,7 +109,7 @@ def _assistant_content(event: dict) -> list[dict]:
                 "type": "tool_use",
                 "id": call["id"],
                 "name": call["function"]["name"],
-                "input": json.loads(call["function"]["arguments"] or "{}"),
+                "input": _arguments(call["function"]["arguments"]),
             }
             for call in message.get("tool_calls") or []
         ]
@@ -126,6 +127,15 @@ def _assistant_content(event: dict) -> list[dict]:
     raise UnknownFormat(fmt)
 
 
+def _arguments(raw: str | None) -> dict:
+    """A Chat Completions tool call's arguments; ones that aren't valid JSON (the run
+    answered them with a failed tool call) kept as the model wrote them."""
+    try:
+        return json.loads(raw or "{}")
+    except json.JSONDecodeError:
+        return invalid_arguments(raw)
+
+
 def step_details(events: list[dict], price: Price | None = None) -> dict:
     """What the conversation doesn't hold, for the report's Trace: each step's (model
     call's) tokens, estimated cost (None without a price), duration and stop reason, in
@@ -138,15 +148,43 @@ def step_details(events: list[dict], price: Price | None = None) -> dict:
                 {
                     "input_tokens": tokens[0],
                     "output_tokens": tokens[1],
-                    "cost_usd": call_cost(price, event["provider"], event["response"]) if price else None,
+                    "cost_usd": call_usd(price, event["provider"], event["response"]),
                     "duration_ms": event["duration_ms"],
                     "stop_reason": response_stop(event["provider"], event["response"]),
+                    **served(event["provider"], event["response"]),
                 }
             )
     tool_ms = {
         event["request"]["tool_use_id"]: event["duration_ms"] for event in events if event["kind"] == "tool_call"
     }
     return {"steps": steps, "tool_ms": tool_ms}
+
+
+def billed_cost(fmt: str, response: dict) -> float | None:
+    """The cost an endpoint billed for a call, when its response says (OpenRouter's
+    `usage.cost`); None when it doesn't."""
+    if fmt != OPENAI_CHAT:
+        return None
+    cost = (response.get("usage") or {}).get("cost")
+    return float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None
+
+
+def call_usd(price: Price | None, fmt: str, response: dict) -> float | None:
+    """A call's cost in USD: what the endpoint billed when it says, else estimated at
+    `price`; None with neither."""
+    billed = billed_cost(fmt, response)
+    if billed is not None:
+        return billed
+    return call_cost(price, fmt, response) if price else None
+
+
+def served(fmt: str, response: dict) -> dict:
+    """Which host and model an endpoint served a call from, when it says: OpenRouter routes
+    one model id to different hosts, so runs can differ by where they ran."""
+    if fmt != OPENAI_CHAT:
+        return {}
+    details = {"served_by": response.get("provider"), "served_model": response.get("model")}
+    return {key: value for key, value in details.items() if value}
 
 
 def _thinking_tokens(fmt: str, response: dict) -> int | None:
@@ -196,6 +234,7 @@ def grading_details(event: dict | None) -> dict | None:
         "output_tokens": tokens[1],
         "thinking_tokens": _thinking_tokens(fmt, response),
         "duration_ms": event["duration_ms"],
+        **served(fmt, response),
     }
 
 
@@ -297,11 +336,13 @@ def _price(settings: dict, model: str) -> Price | None:
 
 
 def _cost(settings: dict, model: str, responses: list[tuple[str, dict]]) -> float | None:
-    """Estimated USD for these calls at the price the run saved for `model`; None without one."""
+    """USD for these calls: each one's billed cost where the endpoint reports it, else
+    estimated at the price the run saved for `model`; None when any call has neither."""
     price = _price(settings, model)
-    if price is None:
-        return None
-    return sum(call_cost(price, provider, response) for provider, response in responses)
+    costs = [call_usd(price, provider, response) for provider, response in responses]
+    if not costs:
+        return 0.0 if price else None
+    return None if None in costs else sum(costs)
 
 
 def derive_result(con, result_id: str) -> Derived:

@@ -341,16 +341,47 @@ def test_only_env_var_templates_are_supported(tmp_path: Path):
         load_config(path)
 
 
-def test_efforts_in_the_config_apply_and_are_checked(project, fake_run):
-    config = project / "honest_agent_config.yml"
-    original = config.read_text()
-    config.write_text("effort: High\ngrading_model: claude-opus-5-5\ngrading_effort: medium\n" + original)
+def _without_models(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.startswith(("model:", "grading_model:"))) + "\n"
 
-    result, run = _run(fake_run, "--model", "claude-haiku-5-5")  # the file's Haiku 4.5 takes no effort
+
+def test_efforts_in_the_config_are_set_on_the_model_and_checked(project, fake_run):
+    config = project / "honest_agent_config.yml"
+    original = _without_models(config.read_text())
+    config.write_text(
+        "model: {id: claude-haiku-5-5, effort: High}\ngrading_model: {id: claude-opus-5-5, effort: medium}\n" + original
+    )
+
+    result, run = _run(fake_run)
 
     assert result.exit_code == 0, result.output
     assert (run["effort"], run["grading_effort"]) == ("high", "medium")
-    config.write_text("effort: max\n" + original)
-    result, _ = _run(fake_run, "--model", "claude-haiku-5-5")
+    config.write_text("model: {id: claude-haiku-5-5, effort: max}\n" + original)
+    result, _ = _run(fake_run)
     assert result.exit_code != 0
     assert "effort must be one of low, medium, high; got 'max'" in result.output
+
+
+def test_a_flag_model_replaces_the_files_whole_model_but_the_effort_flag_still_applies(project, fake_run):
+    config = project / "honest_agent_config.yml"
+    config.write_text("model: {id: claude-haiku-5-5, effort: high}\n" + _without_models(config.read_text()))
+
+    _, run = _run(fake_run, "--model", "claude-sonnet-5-5")
+    assert (run["model"], run["effort"]) == ("claude-sonnet-5-5", None)
+    _, run = _run(fake_run, "--model", "claude-sonnet-5-5", "--effort", "low")
+    assert (run["model"], run["effort"]) == ("claude-sonnet-5-5", "low")
+
+
+def test_flat_effort_keys_stop_with_the_long_form_to_write(project, fake_run):
+    config = project / "honest_agent_config.yml"
+    original = _without_models(config.read_text())
+    config.write_text("model: claude-haiku-5-5\neffort: high\n" + original)
+
+    result, _ = _run(fake_run)
+
+    assert result.exit_code != 0
+    assert "effort in honest_agent_config.yml is set on the model now: write" in result.output
+    assert "model:\n    id: claude-haiku-5-5\n    effort: high" in result.output
+    config.write_text("grading_model: {extract_match: claude-opus-5-5}\ngrading_effort: low\n" + original)
+    result, _ = _run(fake_run)
+    assert "add effort: low to each method's model under grading_model" in result.output

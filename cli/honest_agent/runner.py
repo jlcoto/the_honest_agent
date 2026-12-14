@@ -23,15 +23,18 @@ from .eval_loader import (
 )
 from .grading import DECISION_QUESTION, GRADING_MAX_TOKENS, GRADING_SCHEMAS, NOT_GRADED, grading_prompt, judge_state
 from .llm import (
+    OPENAI_CHAT,
     DecisionJudge,
     Judge,
     api_for,
+    compatible_client,
+    endpoint_body,
     make_judge,
     provider_error,
     record_format,
 )
 from .mcp_client import DEFAULT_TOOL_TIMEOUT
-from .models import GEMINI, OPENAI, effort_unsupported, is_decision_model, provider_for
+from .models import COMPATIBLE, GEMINI, OPENAI, ModelRef, is_decision_model, pinned
 from .prices import PRICES_AS_OF, price_for, usd
 from .progress import Progress
 from .raw import RunRecorder
@@ -44,20 +47,35 @@ class RunError(Exception):
     """A run that can't start or go on, for a reason the user can fix; the CLI shows its message."""
 
 
+class GradingRejected(RunError):
+    """An endpoint refused a grading request: it doesn't take what grading needs (JSON
+    following a schema), so every eval would fail the same way."""
+
+    def __init__(self, grader: ModelRef, message: str):
+        super().__init__(
+            f"{grader.name} can't grade: {message}\nIts endpoint may not support JSON schema output. "
+            "Pick another grading model; the results graded so far are stored."
+        )
+
+
+def _rejected(exc: BaseException) -> bool:
+    """Whether a provider refused the request itself (HTTP 400 or 422), not a key, a limit or an outage."""
+    return getattr(exc, "status_code", None) in (400, 422)
+
+
 async def eval_loop(
     agent: AgentClient,
     definitions: list[EvalDefinition],
-    graders: dict[str, str],
+    graders: dict[str, ModelRef],
     judges: dict[str, Judge | DecisionJudge],
     run_id: str,
     recorder: RunRecorder,
     con,
-    grading_effort: str | None = None,
     tool_timeout: int = DEFAULT_TOOL_TIMEOUT,
 ) -> list[dict]:
     """Runs and grades each eval, recording every call as it returns (raw layer), then
     derives the eval's results from that record and writes them before the next one.
-    `graders` maps each grading method to its model; `judges` each model to its client."""
+    `graders` maps each grading method to its model; `judges` each model's name to its client."""
     rows: list[dict] = []
     async with Progress([d.eval_id for d in definitions]) as progress:
         for definition in definitions:
@@ -76,40 +94,51 @@ async def eval_loop(
                 grader = graders.get(method)
                 if hit_turn_limit:
                     pass  # nothing to grade: derive.py fails it as STEP_LIMIT, without a paid call
-                elif grader is not None and is_decision_model(grader):
+                elif grader is not None and is_decision_model(grader.name):
                     # A decision model answers one yes/no question about the llm_judge
                     # state; derive.py turns its P(yes) into pass/fail.
                     state = judge_state(answer, definition.expected_answer, definition.prompt)
                     await record.call(
                         "grading_call",
-                        record_format(grader),
-                        {"model": grader, "state": state, "question": DECISION_QUESTION},
-                        judges[grader].decide(state, DECISION_QUESTION, grader),
+                        record_format(grader.name),
+                        {"model": grader.name, "state": state, "question": DECISION_QUESTION},
+                        judges[grader.name].decide(state, DECISION_QUESTION, grader.name),
                     )
                 elif prompt := grading_prompt(method, answer, definition.expected_answer, definition.prompt):
                     schema = GRADING_SCHEMAS[method]
-                    effort = grading_effort_for(grader, grading_effort)
                     request = {
-                        "model": grader,
+                        "model": grader.name,
                         "max_tokens": GRADING_MAX_TOKENS,
                         "prompt": prompt,
                         "schema": schema,
                     }
-                    if effort:
-                        request["effort"] = effort
-                    await record.call(
-                        "grading_call",
-                        record_format(grader),
-                        request,
-                        judges[grader].complete(
-                            prompt,
-                            model=grader,
-                            max_tokens=GRADING_MAX_TOKENS,
-                            schema=schema,
-                            effort=effort,
-                        ),
-                    )
+                    if grader.effort:
+                        request["effort"] = grader.effort
+                    try:
+                        await record.call(
+                            "grading_call",
+                            record_format(grader.name),
+                            request,
+                            judges[grader.name].complete(
+                                prompt,
+                                model=grader.name,
+                                max_tokens=GRADING_MAX_TOKENS,
+                                schema=schema,
+                                effort=grader.effort,
+                            ),
+                        )
+                    except Exception as exc:
+                        if grader.endpoint and _rejected(exc):
+                            # Every eval would fail the same way: the grading request itself
+                            # is what the endpoint refuses (often the JSON schema), so stop.
+                            raise GradingRejected(grader, error_message(exc)) from exc
+                        raise
                 derived = derive_result(con, result_id)
+            except GradingRejected as exc:
+                record.eval_error(str(exc).split("\n")[0])
+                write_derived(con, [derive_result(con, result_id).row])
+                progress.error(definition.eval_id, str(exc).split("\n")[0], warnings)
+                raise
             except Exception as exc:
                 # One eval's failure (a provider or MCP error) never stops the run: it's
                 # stored as an errored result, without scores, and the next eval runs.
@@ -178,18 +207,80 @@ def with_effort(model: str, effort: str | None) -> str:
     return f"{model} ({effort} effort)" if effort else model
 
 
-def grading_effort_for(model: str, effort: str | None) -> str | None:
-    """The effort sent to grading model `model`: none for a model known to reject one, so
-    the default low effort doesn't stop a run whose grading model takes none."""
-    return None if effort_unsupported(model) else effort
-
-
-def grader_shown(model: str, effort: str | None) -> str:
+def grader_shown(ref: ModelRef) -> str:
     """A grading model as the run reports it: with the effort it's sent, or `(decision
     model)`, which takes none."""
-    if is_decision_model(model):
-        return f"{model} (decision model)"
-    return with_effort(model, grading_effort_for(model, effort))
+    if is_decision_model(ref.name):
+        return f"{ref.name} (decision model)"
+    return with_effort(ref.name, ref.effort)
+
+
+def saved_endpoints(agent: ModelRef, graders: dict[str, ModelRef]) -> dict:
+    """The endpoints a run's models are on, and the request settings each role (the agent,
+    each grading method) sent: what a later run must match to compare. Keyed by role, as
+    `apis` is, since the agent and a judge can share a name but not a pin. Never a key,
+    only the variable it's in."""
+    roles = {"agent": agent} | graders
+    refs = list(roles.values())
+    endpoints = {
+        ref.endpoint.name: {
+            "base_url": ref.endpoint.base_url,
+            "kind": ref.endpoint.kind,
+            "api_key_env": ref.endpoint.api_key_env,
+            "reports_cost": ref.endpoint.reports_cost,
+        }
+        for ref in refs
+        if ref.endpoint
+    }
+    requests = {role: endpoint_body(ref) for role, ref in roles.items() if ref.endpoint}
+    return {"endpoints": endpoints, "requests": requests} if endpoints else {}
+
+
+def unpinned_warnings(con, run_id: str, agent: ModelRef, graders: dict[str, ModelRef]) -> list[str]:
+    """For each OpenRouter model not pinned to a host (pinned()), which hosts served its
+    calls this run, and any model that answered in its place (a fallback). It doesn't stop
+    the run: the hosts are recorded per call, and this says the run may not repeat. A call
+    counts for the model of its role (the agent, or its eval's grading method), so a pinned
+    agent and an unpinned judge with the same name are told apart."""
+    roles = {"agent": agent} | graders
+    loose = {role: ref for role, ref in roles.items() if ref.endpoint and ref.endpoint.reports_cost and not pinned(ref)}
+    if not loose:
+        return []
+    rows = con.execute(
+        """
+        select
+            case when e.kind = 'model_call' then 'agent' else v.definition::json ->> 'grading_method' end,
+            e.response ->> 'provider',
+            e.response ->> 'model',
+            count(*)
+        from raw.events e
+        join raw.evals v using (result_id)
+        where v.run_id = ? and e.provider = ? and e.response is not null
+          and e.kind in ('model_call', 'grading_call')
+        group by all
+        order by 4 desc
+        """,
+        [run_id, OPENAI_CHAT],
+    ).fetchall()
+    hosts: dict[str, dict[str, int]] = {}
+    fallbacks: dict[str, set[str]] = {}
+    for role, host, answered, calls in rows:
+        if role not in loose:
+            continue
+        name = loose[role].name
+        hosts.setdefault(name, {})
+        hosts[name][host or "an unnamed host"] = hosts[name].get(host or "an unnamed host", 0) + calls
+        if answered and answered != loose[role].model_id:
+            fallbacks.setdefault(name, set()).add(answered)
+    warnings = []
+    for name, served in hosts.items():
+        listed = [f"{host} ({n} call{'' if n == 1 else 's'})" for host, n in served.items()]
+        where = listed[0] if len(listed) == 1 else f"{', '.join(listed[:-1])} and {listed[-1]}"
+        line = f"{name} wasn't pinned to a host. OpenRouter served it from {where}."
+        if name in fallbacks:
+            line += f" Some calls were answered by {', '.join(sorted(fallbacks[name]))} instead."
+        warnings.append(line)
+    return warnings
 
 
 def saved_prices(model: str, graders: dict[str, str], custom: dict | None) -> dict:
@@ -248,7 +339,7 @@ async def run_evals(
     *,
     evals_dir: Path,
     results_path: str,
-    model: str,
+    model: ModelRef,
     max_tool_steps: int,
     tool_timeout: int,
     mcp_command: str | None,
@@ -263,9 +354,7 @@ async def run_evals(
     default_schema: str | None,
     mcp_cwd: str | None,
     mcp_env: list[str],
-    graders: dict[str, str],
-    effort: str | None = None,
-    grading_effort: str | None = None,
+    graders: dict[str, ModelRef],
     prices: dict[str, dict[str, float]] | None = None,
 ) -> int:
     """Runs the selected evals and stores the results; returns how many fell below
@@ -287,8 +376,9 @@ async def run_evals(
     from .anthropic_agent_runner import MAX_TOKENS, AnthropicMCPAgentClient
     from .mcp_client import build_mcp_client, describe_connection_error
 
-    judges = {name: make_judge(provider_for(name)) for name in set(graders.values())}
-    grading_model = graders_label(graders)
+    judges = {ref.name: make_judge(ref) for ref in graders.values()}
+    names = {method: ref.name for method, ref in graders.items()}
+    grading_model = graders_label(names)
     run_id = str(uuid.uuid4())
     click.echo(f"Starting eval run {run_id} ({len(definitions)} eval{'' if len(definitions) == 1 else 's'})...")
     for warning in number_format_warnings(definitions):
@@ -325,32 +415,33 @@ async def run_evals(
         # Instructions the server sends when it connects; Claude's clients put them in the
         # model's context, so the agent under test gets them too.
         instructions = getattr(connected, "instructions", None) or None
-        provider = provider_for(model)
+        provider = model.provider
         recorder = RunRecorder(con)
         recorder.start_run(
             run_id,
             agent_name=agent_name,
             target=target,
-            model=model,
+            model=model.name,
             # The raw layer's column keeps its first name. It's a label for `logs`: each eval's
             # grading call records the model it used, which is what derive.py reads.
             judge_model=grading_model,
             settings={
                 "max_tool_steps": max_tool_steps,
                 "tool_timeout": tool_timeout,
-                # Only Claude's calls send a cap: OpenAI's and Gemini's count thinking in it.
-                "max_tokens": None if provider in (OPENAI, GEMINI) else MAX_TOKENS,
+                # Only Claude's calls send a cap: the others count thinking in it.
+                "max_tokens": None if provider in (OPENAI, GEMINI, COMPATIBLE) else MAX_TOKENS,
                 "mcp": {"url": mcp_url} if mcp_url else {"command": mcp_command},
                 "ignore_tools": ignore_tools,
                 "default_database": default_database,
                 "default_schema": default_schema,
                 "server_instructions": instructions,
                 # None: not sent, so the provider's default applied.
-                "effort": effort,
-                "grading_effort": grading_effort,
-                "grading_models": graders,
-                "apis": run_apis(model, graders),
-                "prices": saved_prices(model, graders, prices),
+                "effort": model.effort,
+                "grading_efforts": {method: ref.effort for method, ref in graders.items()},
+                "grading_models": names,
+                "apis": run_apis(model.name, names),
+                "prices": saved_prices(model.name, names, prices),
+                **saved_endpoints(model, graders),
             },
             tools_offered=tools,
         )
@@ -358,50 +449,72 @@ async def run_evals(
         sql_fields = {tool: field for d in definitions for tool, field in d.sql_fields.items()}
         tool_caller = ReadOnlySQL(connected, sql_fields, ignore_tools, tool_timeout)
         if provider == OPENAI:
-            # The Responses API for every OpenAI model; the Chat Completions client stays
-            # for endpoints that speak only that.
+            # The Responses API for every OpenAI model.
             from .openai_agent_runner import OpenAIResponsesAgentClient
 
             agent = OpenAIResponsesAgentClient(
                 tool_caller,
-                model=model,
+                model=model.name,
                 tools=tools,
                 max_tool_steps=max_tool_steps,
                 instructions=instructions,
                 cache_key=f"honest-agent-{run_id}",
-                effort=effort,
+                effort=model.effort,
+            )
+        elif provider == COMPATIBLE:
+            # Chat Completions, which every OpenAI-compatible server speaks. No cache key:
+            # some servers reject one.
+            from .openai_agent_runner import OpenAIMCPAgentClient
+
+            agent = OpenAIMCPAgentClient(
+                tool_caller,
+                model=model.model_id,
+                tools=tools,
+                max_tool_steps=max_tool_steps,
+                instructions=instructions,
+                effort=model.effort,
+                client=compatible_client(model.endpoint),
+                extra_body=endpoint_body(model),
             )
         elif provider == GEMINI:
             from .gemini_agent_runner import GeminiAgentClient
 
             agent = GeminiAgentClient(
                 tool_caller,
-                model=model,
+                model=model.name,
                 tools=tools,
                 max_tool_steps=max_tool_steps,
                 instructions=instructions,
-                effort=effort,
+                effort=model.effort,
             )
         else:
             agent = AnthropicMCPAgentClient(
                 tool_caller,
-                model=model,
+                model=model.name,
                 tools=tools,
                 max_tool_steps=max_tool_steps,
                 instructions=instructions,
-                effort=effort,
+                effort=model.effort,
             )
-        shown = {method: grader_shown(name, grading_effort) for method, name in graders.items()}
-        click.echo(f"Model: {with_effort(model, effort)} · grading model: {graders_label(shown)}")
-        rows = await eval_loop(agent, definitions, graders, judges, run_id, recorder, con, grading_effort, tool_timeout)
+        shown = {method: grader_shown(ref) for method, ref in graders.items()}
+        click.echo(f"Model: {with_effort(model.name, model.effort)} · grading model: {graders_label(shown)}")
+        rows = await eval_loop(agent, definitions, graders, judges, run_id, recorder, con, tool_timeout)
+        unpinned = unpinned_warnings(con, run_id, model, graders)
     finally:
         con.close()
         await mcp_client.__aexit__(None, None, None)
 
     click.echo(f"Wrote {len(rows)} result(s) to {results_path}")
-    # The cost line names the grading models without a price, not all of them.
-    unpriced = [name for name in dict.fromkeys(graders.values()) if price_for(name, prices)[0] is None]
-    click.echo(cost_line(rows, model, ", ".join(unpriced) or grading_model))
+    # The cost line names the grading models without a price, not all of them; one whose
+    # endpoint bills each call has its cost from the response.
+    unpriced = [
+        ref.name
+        for ref in {ref.name: ref for ref in graders.values()}.values()
+        if price_for(ref.name, prices)[0] is None and not (ref.endpoint and ref.endpoint.reports_cost)
+    ]
+    click.echo(cost_line(rows, model.name, ", ".join(unpriced) or grading_model))
+    for warning in unpinned:
+        click.echo(f"WARNING: {warning}")
 
     failures = failing_rows(rows)
     for line in failure_summary(rows, failures):

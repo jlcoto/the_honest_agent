@@ -3,10 +3,12 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlparse
 
 import click
+import yaml
 from click.core import ParameterSource
 from dotenv import find_dotenv, load_dotenv
 
@@ -31,10 +33,15 @@ from .eval_loader import load_evals, nothing_selected, number_format_warnings, s
 from .mcp_client import DEFAULT_TOOL_TIMEOUT
 from .models import (
     API_KEY_ENV,
+    BUILT_IN_ENDPOINTS,
+    COMPATIBLE,
     DEFAULT_GRADING_EFFORT,
     DEFAULT_MODELS,
     EFFORTS,
+    OPENROUTER,
     PROVIDER_NAMES,
+    Endpoint,
+    ModelRef,
     SeveralKeys,
     UnknownModel,
     api_key_name,
@@ -47,7 +54,9 @@ from .models import (
     is_decision_model,
     is_known,
     looks_less_capable,
+    merged,
     provider_for,
+    split_endpoint,
 )
 from .prices import PRICES_AS_OF, price_for
 from .raw import read_records
@@ -161,29 +170,107 @@ def _from_layers(ctx: click.Context, param: str, value, target: Target | None, k
 
 @dataclass
 class Models:
-    """The agent's and the grading model, with their efforts, as `run` uses them."""
+    """The agent's and the grading models as `run` uses them, each with its effort and,
+    on an endpoint, its endpoint and request settings."""
 
-    model: str | None  # None when no flag, file or API key names one
+    agent: ModelRef | None  # None when no flag, file or API key names one
     # The grading model per method (extract_match, llm_judge); empty without a model.
-    graders: dict[str, str]
-    effort: str | None  # None: none is sent, so the provider's default applies
-    grading_effort: str | None
+    grader_refs: dict[str, ModelRef]
     model_defaulted: bool  # no --model or model: picked from the API key
     grading_defaulted: bool  # no --grading-model or grading_model: the default judge
+    # An effort sent to an endpoint that may not take one (not OpenRouter).
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def model(self) -> str | None:
+        return self.agent.name if self.agent else None
+
+    @property
+    def effort(self) -> str | None:
+        return self.agent.effort if self.agent else None
+
+    @property
+    def graders(self) -> dict[str, str]:
+        """The grading model's name per method."""
+        return {method: ref.name for method, ref in self.grader_refs.items()}
 
     @property
     def grading_models(self) -> list[str]:
         """Each grading model once, in method order."""
         return list(dict.fromkeys(self.graders.values()))
 
+    @property
+    def refs(self) -> list[ModelRef]:
+        """The agent's model and each grading model, once each."""
+        refs = [self.agent] if self.agent else []
+        return list({ref.name: ref for ref in [*refs, *self.grader_refs.values()]}.values())
+
     def graders_shown(self) -> str:
         """The grading models as `run` and `debug` print them, each with its effort."""
-        return graders_label({m: grader_shown(name, self.grading_effort) for m, name in self.graders.items()})
+        return graders_label({m: grader_shown(ref) for m, ref in self.grader_refs.items()})
+
+
+def _entry(value) -> tuple[str | None, str | None, dict]:
+    """A model as a flag, variable or the config file gives it: (name, effort, request).
+    A flag or variable is a name; the file can use the long form {id, effort, request}."""
+    if isinstance(value, dict):
+        return value.get("id"), value.get("effort"), value.get("request") or {}
+    return value or None, None, {}
+
+
+def _per_method(value) -> dict:
+    """grading_model as one entry per method: a name or the long form for both, or one
+    each (the config file only)."""
+    if isinstance(value, dict) and "id" not in value:
+        return {method: value.get(method) for method in GRADING_METHODS}
+    return dict.fromkeys(GRADING_METHODS, value)
+
+
+def _model_ref(name: str, effort: str | None, request: dict, endpoints: dict[str, Endpoint]) -> ModelRef:
+    """A model resolved for the run: on an endpoint, the endpoint it names and its request
+    settings on top of the endpoint's. Stops when the endpoint isn't declared, or request
+    is set for a model honest-agent calls through its provider's own SDK."""
+    if provider_for(name) != COMPATIBLE:
+        if request:
+            raise click.ClickException(
+                f"request is for models on an endpoint (openrouter:<model id>, or one under endpoints: in "
+                f"{CONFIG_FILE_NAME}); {name} doesn't take one."
+            )
+        return ModelRef(name, effort)
+    endpoint_name, _ = split_endpoint(name)
+    endpoint = endpoints.get(endpoint_name)
+    if endpoint is None:
+        raise click.ClickException(
+            f"{name} names the endpoint {endpoint_name!r}, which isn't declared. openrouter is built in; "
+            f"declare others under endpoints: in {CONFIG_FILE_NAME} (base_url, api_key_env)."
+        )
+    return ModelRef(name, effort, endpoint, merged(endpoint.request, request))
+
+
+def _takes_default_effort(ref: ModelRef) -> bool:
+    """Whether the default grading effort goes to this grading model: not to one known to
+    reject an effort or a decision model, nor to an endpoint other than OpenRouter, which
+    may not take one (nothing is sent, so nothing to warn about)."""
+    if is_decision_model(ref.name) or effort_unsupported(ref.name):
+        return False
+    return ref.endpoint is None or ref.endpoint.kind == OPENROUTER
+
+
+def _set_effort(ctx: click.Context, param: str, value: str | None, nested: str | None, where: str) -> str | None:
+    """A flag or variable beats the effort set on the model in the config file; a variable
+    that does gets a note, so a stale one in .env never overrides the file silently."""
+    source = ctx.get_parameter_source(param)
+    if value is not None and source in (ParameterSource.COMMANDLINE, ParameterSource.ENVIRONMENT):
+        if source is ParameterSource.ENVIRONMENT and nested is not None and str(nested).lower() != value.lower():
+            click.echo(f"Note: {_envvar(ctx, param)} from the environment overrides effort: on {where}.")
+        return _effort_value(value, param)
+    return _effort_value(nested, param)
 
 
 def _resolve_models(
     ctx: click.Context,
     layer: Target | None,
+    config: Config | None,
     model: str | None,
     grading_model: str | None,
     effort: str | None,
@@ -191,52 +278,71 @@ def _resolve_models(
 ) -> Models:
     """Applies the layers to the models and efforts, then the defaults: the agent's model
     from the API key, a stronger judge from the agent's provider, and low grading effort
-    (sent only to grading models that take one). grading_model is one model for both
+    (sent only to grading models that take one). A model from a flag or variable is a
+    name and replaces the file's whole model, its effort and request too; --effort and
+    --grading-effort beat the effort set on a model. grading_model is one model for both
     methods, or (in the config file) one per method; a method it leaves out gets the
-    default. Stops when a model's name is one honest-agent doesn't recognise, an effort is
-    set for a model known to reject it, or a decision model would have to extract a value."""
-    model = _from_layers(ctx, "model", model, layer)
-    model_defaulted = not model
-    model = model or _default_model()
-    grading_model = _from_layers(ctx, "grading_model", grading_model, layer)
-    written = grading_model.values() if isinstance(grading_model, dict) else [grading_model]
-    for name in [model, *written]:
-        if name and not is_known(name):
-            raise click.ClickException(str(UnknownModel(name)))
-    grading_defaulted = not grading_model
-    graders = {}
-    if model:
-        if is_decision_model(model):
-            raise click.ClickException(
-                f"{model} is a decision model: it answers yes/no questions, so it can't be the agent. "
-                f"It can judge llm_judge evals (grading_model: llm_judge: in {CONFIG_FILE_NAME})."
-            )
-        chosen = grading_model if isinstance(grading_model, dict) else dict.fromkeys(GRADING_METHODS, grading_model)
-        graders = {method: chosen.get(method) or default_grading_model(model) for method in GRADING_METHODS}
-    if graders and is_decision_model(graders["extract_match"]):
+    default. Stops when a model's name is one honest-agent doesn't recognise or names an
+    undeclared endpoint, an effort is set for a model known to reject it, a decision model
+    would have to extract a value, or an endpoint agent has no grading model."""
+    endpoints = config.endpoints if config else dict(BUILT_IN_ENDPOINTS)
+    name, nested_effort, request = _entry(_from_layers(ctx, "model", model, layer))
+    model_defaulted = not name
+    name = name or _default_model()
+    entries = _per_method(_from_layers(ctx, "grading_model", grading_model, layer))
+    for written in [name, *(_entry(entry)[0] for entry in entries.values())]:
+        if written and not is_known(written):
+            raise click.ClickException(str(UnknownModel(written)))
+    grading_defaulted = not any(entries.values())
+    if not name:
+        return Models(None, {}, model_defaulted, grading_defaulted)
+    if is_decision_model(name):
         raise click.ClickException(
-            f"{graders['extract_match']} is a decision model: it can't extract a value, so it can't grade "
-            f"extract_match evals. Set it for llm_judge only, and keep an LLM for extract_match:\n"
-            f"  grading_model:\n    extract_match: {default_grading_model(model)}\n"
-            f"    llm_judge: {graders['extract_match']}\n(in {CONFIG_FILE_NAME}; --grading-model sets both methods)"
+            f"{name} is a decision model: it answers yes/no questions, so it can't be the agent. "
+            f"It can judge llm_judge evals (grading_model: llm_judge: in {CONFIG_FILE_NAME})."
         )
-    effort = _effort_value(_from_layers(ctx, "effort", effort, layer), "effort")
-    grading_effort = _effort_value(_from_layers(ctx, "grading_effort", grading_effort, layer), "grading_effort")
-    # The default low effort skips models that reject one (runner.grading_effort_for); one
-    # set explicitly for such a model stops the run below.
-    grading_effort_set = grading_effort is not None
-    grading_effort = grading_effort or DEFAULT_GRADING_EFFORT
-    llm_graders = [name for name in dict.fromkeys(graders.values()) if not is_decision_model(name)]
-    checks = [(model, effort, "effort")]
-    if grading_effort_set:
-        checks += [(name, grading_effort, "grading_effort") for name in llm_graders]
-    for name, value, key in checks:
-        if name and value and effort_unsupported(name):
+    agent = _model_ref(name, _set_effort(ctx, "effort", effort, nested_effort, "model"), request, endpoints)
+    if any(entry is None for entry in entries.values()) and agent.provider == COMPATIBLE:
+        raise click.ClickException(
+            f"{name} is on an endpoint, so there's no default grading model. Set one with --grading-model "
+            f"or grading_model: in {CONFIG_FILE_NAME} (e.g. claude-sonnet-5-5, or openrouter:<model id>)."
+        )
+    graders = {}
+    for method, entry in entries.items():
+        grader_name, grader_effort, grader_request = _entry(entry or default_grading_model(name))
+        set_effort = _set_effort(ctx, "grading_effort", grading_effort, grader_effort, f"grading_model.{method}")
+        ref = _model_ref(grader_name, set_effort, grader_request, endpoints)
+        if is_decision_model(ref.name):
+            ref.effort = None  # a decision model takes no effort
+        elif set_effort is None and _takes_default_effort(ref):
+            ref.effort = DEFAULT_GRADING_EFFORT
+        elif set_effort is not None and effort_unsupported(ref.name):
             raise click.ClickException(
-                f"{name} doesn't accept an effort setting, but {key} is {value}. "
-                f"Remove {key} (--{key.replace('_', '-')}) or pick another model."
+                f"{ref.name} doesn't accept an effort setting, but grading_effort is {set_effort}. "
+                "Remove it (--grading-effort, or effort: on the grading model) or pick another model."
             )
-    return Models(model, graders, effort, grading_effort, model_defaulted, grading_defaulted)
+        graders[method] = ref
+    if is_decision_model(graders["extract_match"].name):
+        decision = graders["extract_match"].name
+        raise click.ClickException(
+            f"{decision} is a decision model: it can't extract a value, so it can't grade "
+            f"extract_match evals. Set it for llm_judge only, and keep an LLM for extract_match:\n"
+            f"  grading_model:\n    extract_match: {default_grading_model(name)}\n"
+            f"    llm_judge: {decision}\n(in {CONFIG_FILE_NAME}; --grading-model sets both methods)"
+        )
+    if agent.effort and effort_unsupported(agent.name):
+        raise click.ClickException(
+            f"{agent.name} doesn't accept an effort setting, but effort is {agent.effort}. "
+            "Remove it (--effort, or effort: on the model) or pick another model."
+        )
+    models = Models(agent, graders, model_defaulted, grading_defaulted)
+    for ref in models.refs:
+        if ref.effort and ref.endpoint and ref.endpoint.kind != OPENROUTER:
+            models.warnings.append(
+                f"{ref.name}: effort {ref.effort} is sent as reasoning_effort, which the endpoint "
+                f"{ref.endpoint.name} may ignore."
+            )
+    return models
 
 
 def _default_model() -> str | None:
@@ -294,9 +400,28 @@ def grading_model_warnings(models: Models) -> list[str]:
 
 
 def _missing_keys(models: Models) -> list[str]:
-    """The API keys the agent's and the grading models' providers need that aren't set."""
-    providers = dict.fromkeys(provider_for(name) for name in [models.model, *models.grading_models])
-    return list(dict.fromkeys(api_key_name(p) for p in providers if not api_key_set(p, os.environ)))
+    """The API keys the agent's and the grading models' providers (or endpoints) need that
+    aren't set. An endpoint without api_key_env (a local server) needs none."""
+    missing = []
+    for ref in models.refs:
+        if ref.endpoint:
+            if ref.endpoint.api_key_env and not os.environ.get(ref.endpoint.api_key_env):
+                missing.append(ref.endpoint.api_key_env)
+        elif not api_key_set(ref.provider, os.environ):
+            missing.append(api_key_name(ref.provider))
+    return list(dict.fromkeys(missing))
+
+
+def _keys_set(models: Models) -> list[str]:
+    """The API keys the models need that are set, for `debug` to name."""
+    names = []
+    for ref in models.refs:
+        if ref.endpoint:
+            if ref.endpoint.api_key_env and os.environ.get(ref.endpoint.api_key_env):
+                names.append(ref.endpoint.api_key_env)
+        elif api_key_set(ref.provider, os.environ):
+            names.append(api_key_name(ref.provider))
+    return names
 
 
 def _envvar(ctx: click.Context, param: str) -> str:
@@ -422,8 +547,10 @@ _model_options = _options(
         "--model",
         envvar="HONEST_AGENT_MODEL",
         default=None,
-        help="Model to evaluate (the agent under test): a Claude model, an OpenAI one (gpt-*, o3, ...), or a "
-        "Gemini one (gemini-*). Only the API key for its provider is needed. Defaults to claude-haiku-5-5 if only "
+        help="Model to evaluate (the agent under test): a Claude model, an OpenAI one (gpt-*, o3, ...), a "
+        "Gemini one (gemini-*), or one on an OpenAI-compatible endpoint (openrouter:<model id>, or "
+        "<endpoint>:<model id> for one under endpoints: in the config file). Replaces the config file's whole "
+        "model, its effort included. Only the API key for its provider is needed. Defaults to claude-haiku-5-5 if only "
         "ANTHROPIC_API_KEY is set, gpt-5.4-mini if only OPENAI_API_KEY is, gemini-3.8-flash if only GEMINI_API_KEY "
         "(or GOOGLE_API_KEY) is; with several set, a model must be given.",
     ),
@@ -444,17 +571,19 @@ _model_options = _options(
         envvar="HONEST_AGENT_EFFORT",
         type=click.Choice(EFFORTS, case_sensitive=False),
         default=None,
-        help="How much the agent's model thinks before it answers. Without it, none is sent and the "
-        "provider's default applies. Part of what's evaluated: results are compared by model and effort.",
+        help="How much the agent's model thinks before it answers; beats effort: on the model in the config "
+        "file. Without either, none is sent and the provider's default applies. Part of what's evaluated: "
+        "results are compared by model and effort.",
     ),
     click.option(
         "--grading-effort",
         envvar="HONEST_AGENT_GRADING_EFFORT",
         type=click.Choice(EFFORTS, case_sensitive=False),
         default=None,
-        help="How much the grading model thinks before it grades, for both extract_match and llm_judge. "
-        "Defaults to low, for the default grading model and one you choose; models that take no effort "
-        "setting (and decision models) get none.",
+        help="How much the grading model thinks before it grades, for both extract_match and llm_judge; "
+        "beats effort: on the grading model in the config file. Defaults to low, for the default grading model "
+        "and one you choose; models that take no effort setting, decision models and endpoints other than "
+        "OpenRouter get none.",
     ),
 )
 _mcp_options = _options(
@@ -560,7 +689,7 @@ def run(
 
     # Without targets, the file's top-level model/grading_model/max_tool_steps/tool_timeout still apply.
     layer = chosen or (Target("config", config.shared) if config else None)
-    models = _resolve_models(ctx, layer, model, grading_model, effort, grading_effort)
+    models = _resolve_models(ctx, layer, config, model, grading_model, effort, grading_effort)
     max_tool_steps = _from_layers(ctx, "max_tool_steps", max_tool_steps, layer)
     tool_timeout = _from_layers(ctx, "tool_timeout", tool_timeout, layer)
     if tool_timeout < 1:
@@ -584,7 +713,7 @@ def run(
             f"No --grading-model given; using {models.graders_shown()}, "
             f"the default for {PROVIDER_NAMES[provider_for(model)]} agents."
         )
-    for warning in grading_model_warnings(models):
+    for warning in [*grading_model_warnings(models), *models.warnings]:
         click.echo(f"WARNING: {warning}")
     if missing := _missing_keys(models):
         raise click.ClickException(
@@ -599,7 +728,7 @@ def run(
             run_evals(
                 evals_dir=Path(evals_dir).resolve(),
                 results_path=_results_path(ctx, results_path),
-                model=model,
+                model=models.agent,
                 max_tool_steps=max_tool_steps,
                 tool_timeout=tool_timeout,
                 mcp_command=mcp_command,
@@ -614,9 +743,7 @@ def run(
                 default_schema=chosen.settings.get("default_schema") if chosen else None,
                 mcp_cwd=mcp_cwd,
                 mcp_env=env_names,
-                graders=models.graders,
-                effort=models.effort,
-                grading_effort=models.grading_effort,
+                graders=models.grader_refs,
                 prices=config.prices if config else None,
             )
         )
@@ -715,27 +842,11 @@ def debug(
     # to fix, so it fails the Config check.
     layer = chosen or (Target("config", config.shared) if config else None)
     try:
-        models = _resolve_models(ctx, layer, model, grading_model, effort, grading_effort)
+        models = _resolve_models(ctx, layer, config, model, grading_model, effort, grading_effort)
     except click.ClickException as exc:
         report.failed("Config", exc.message)
-        # The models as written, so the API key check below can still name their keys. A
-        # name honest-agent doesn't recognise has no provider, so no key: it's left out.
-        try:
-            model = _from_layers(ctx, "model", model, layer) or _default_model()
-        except click.ClickException:  # several keys set: the Config check says so
-            model = None
-        if model and not is_known(model):
-            model = None
-        written = _from_layers(ctx, "grading_model", grading_model, layer)
-        per_method = written if isinstance(written, dict) else dict.fromkeys(GRADING_METHODS, written)
-        # A decision model as the agent has no default grading model.
-        default = default_grading_model(model) if model and not is_decision_model(model) else None
-        graders = (
-            {m: name for m in GRADING_METHODS if (name := per_method.get(m) or default) and is_known(name)}
-            if model
-            else {}
-        )
-        models = Models(model, graders, None, None, True, True)
+        models = _written_models(ctx, layer, config, model, grading_model)
+        model = models.model
     else:
         model = models.model
         if config is None:
@@ -743,7 +854,7 @@ def debug(
         else:
             where = f"target {chosen.name}" if chosen else "no targets"
             report.ok("Config", f"{debug_mod.shown(config.path)}, {where}")
-        for warning in grading_model_warnings(models):
+        for warning in [*grading_model_warnings(models), *models.warnings]:
             click.echo(f"{'':<24}WARNING: {warning}")
 
     # The API keys for the model and the grading model.
@@ -751,8 +862,7 @@ def debug(
         if not default_providers(os.environ):  # several set: the Config check already failed
             missing.append(" or ".join(API_KEY_ENV[provider] for provider in DEFAULT_MODELS))
     else:
-        providers = dict.fromkeys(provider_for(name) for name in [model, *models.grading_models])
-        needed += [api_key_name(p) for p in providers if api_key_set(p, os.environ)]
+        needed += _keys_set(models)
         missing += _missing_keys(models)
     # And what the MCP server needs: its bearer token, or its mcp_env.
     server_unset, server_error = [], None
@@ -781,7 +891,11 @@ def debug(
         )
 
     if model is not None:
-        report.ok("Prices", price_sources(model, models.grading_models, config))
+        report.ok("Prices", price_sources(models, config))
+        for line, warning in endpoint_lines(models):
+            report.ok("Endpoint", line)
+            if warning:
+                click.echo(f"{'':<24}WARNING: {warning}")
 
     try:
         evals_dir = _evals_dir(evals_dir, chosen)
@@ -822,19 +936,70 @@ def debug(
     _finish(ctx, report)
 
 
-def price_sources(model: str, grading_models: list[str], config: Config | None) -> str:
+def price_sources(models: Models, config: Config | None) -> str:
     """Where each model's price comes from, for `debug`: `claude-haiku-5-5 built-in (as of
-    2026-10-28) · claude-new-model from honest_agent_config.yml`, or that it has none."""
+    2026-10-28) · claude-new-model from honest_agent_config.yml`, the endpoint's billed cost,
+    or that it has none."""
     shown = []
-    for name in dict.fromkeys([model, *grading_models]):
+    for ref in models.refs:
+        name = ref.name
         _, source = price_for(name, config.prices if config else None)
-        if source == "config":
+        if source is None and ref.endpoint and ref.endpoint.reports_cost:
+            shown.append(f"{name} billed by {ref.endpoint.name} per call")
+        elif source == "config":
             shown.append(f"{name} from {config.path.name}")
         elif source == "built-in":
             shown.append(f"{name} built-in (as of {PRICES_AS_OF})")
         else:
             shown.append(f"{name} no price (add it under prices: in {CONFIG_FILE_NAME})")
     return " · ".join(shown)
+
+
+def endpoint_lines(models: Models) -> list[tuple[str, str | None]]:
+    """For `debug`, each endpoint the models are on: its name, URL and key, its `request`
+    as written in the config (so ZDR or other routing is visible before a run), and a
+    warning when it's plain http to another machine (prompts and query results would
+    cross the network unencrypted). The key is named, never shown."""
+    lines = []
+    for endpoint in {ref.endpoint.name: ref.endpoint for ref in models.refs if ref.endpoint}.values():
+        key = endpoint.api_key_env
+        status = f"{key} {'set' if key and os.environ.get(key) else 'not set'}" if key else "no key"
+        warning = None
+        url = urlparse(endpoint.base_url)
+        if url.scheme == "http" and url.hostname not in ("localhost", "127.0.0.1", "::1"):
+            warning = f"{endpoint.name} is plain http to {url.hostname}: prompts and query results travel unencrypted."
+        request = ""
+        if endpoint.request:
+            request = f"; request: {yaml.safe_dump(endpoint.request, default_flow_style=True, sort_keys=False).strip()}"
+        lines.append((f"{endpoint.name} at {endpoint.base_url}, {status}{request}", warning))
+    return lines
+
+
+def _written_models(ctx: click.Context, layer: Target | None, config: Config | None, model, grading_model) -> Models:
+    """The models as written, when they don't resolve, so `debug` can still name the keys
+    they need. A name honest-agent doesn't recognise, or on an undeclared endpoint, is left out."""
+    endpoints = config.endpoints if config else dict(BUILT_IN_ENDPOINTS)
+
+    def ref(entry) -> ModelRef | None:
+        name = _entry(entry)[0]
+        if not name or not is_known(name):
+            return None
+        if provider_for(name) == COMPATIBLE:
+            endpoint = endpoints.get(split_endpoint(name)[0])
+            return ModelRef(name, endpoint=endpoint) if endpoint else None
+        return ModelRef(name)
+
+    try:
+        agent = ref(_from_layers(ctx, "model", model, layer) or _default_model())
+    except click.ClickException:  # several keys set: the Config check says so
+        agent = None
+    graders = {}
+    if agent:
+        # A decision model or an endpoint model as the agent has no default grading model.
+        default = None if is_decision_model(agent.name) or agent.endpoint else default_grading_model(agent.name)
+        entries = _per_method(_from_layers(ctx, "grading_model", grading_model, layer))
+        graders = {m: r for m in GRADING_METHODS if (r := ref(entries.get(m) or default))}
+    return Models(agent, graders, True, True)
 
 
 def _not_set(names: list[str]) -> str:

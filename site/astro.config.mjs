@@ -71,6 +71,7 @@ export default defineConfig({
             { label: 'Databricks', link: '/docs/connect/databricks/' },
           ],
         },
+        { label: 'Bring your own model', link: '/docs/bring-your-own-model/' },
         { label: 'Writing evals', link: '/docs/writing-evals/' },
         { label: 'Running evals', link: '/docs/running-evals/' },
         { label: 'Storing results', link: '/docs/storing-results/' },

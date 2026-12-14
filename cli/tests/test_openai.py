@@ -278,7 +278,7 @@ def test_a_providers_error_reads_as_one_line():
     import httpx2 as httpx  # the HTTP library both SDKs use
     import openai
 
-    request = httpx.Request("POST", "https://api.example.com/v1/chat/completions")
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
     rejected = openai.BadRequestError(
         "Error code: 400 - {...}",
         response=httpx.Response(400, request=request),
@@ -296,6 +296,12 @@ def test_a_providers_error_reads_as_one_line():
     assert provider_error(unauthorized) == "Anthropic rejected a model call (HTTP 401): invalid x-api-key"
     assert provider_error(openai.APIConnectionError(request=request)).startswith("OpenAI could not be reached: ")
     assert provider_error(ValueError("not a provider's")) is None
+    # An endpoint's error names the server it came from, not OpenAI.
+    elsewhere = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+    no_tools = openai.NotFoundError(
+        "Error code: 404", response=httpx.Response(404, request=elsewhere), body={"message": "No endpoints found"}
+    )
+    assert provider_error(no_tools) == "openrouter.ai rejected a model call (HTTP 404): No endpoints found"
 
 
 def test_without_model_two_providers_keys_stop_the_run(fake_run, in_tmp_dir):
@@ -321,7 +327,8 @@ def test_a_model_name_honest_agent_doesnt_know_stops_the_run(fake_run, in_tmp_di
     assert result.exit_code == 1
     assert (
         "Error: honest-agent doesn't recognise the model llm_judge=jev-1.14.0. Supported models start with "
-        "claude-, gemini-, jev-, decision:, gpt-, chatgpt-, o1, o3 or o4." in result.output
+        "claude-, gemini-, jev-, decision:, gpt-, chatgpt-, o1, o3 or o4, or name an endpoint: openrouter:<model id>."
+        in result.output
     )
     assert not fake_run
 

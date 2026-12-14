@@ -93,8 +93,9 @@ targets:
 
 ## Models
 
-honest-agent works with Anthropic (Claude) and OpenAI (GPT) models, and Google's Gemini models as
-the agent. You only need the API key for the provider you use: `ANTHROPIC_API_KEY`,
+honest-agent works with Anthropic (Claude), OpenAI (GPT) and Google (Gemini) models, and
+with models on an OpenAI-compatible endpoint such as OpenRouter ([Bring your own model](/docs/bring-your-own-model/)).
+You only need the API key for the provider you use: `ANTHROPIC_API_KEY`,
 `OPENAI_API_KEY`, or `GEMINI_API_KEY` (or `GOOGLE_API_KEY`). A decision model as the judge of
 `llm_judge` evals needs its own provider's key (see
 [Using a decision model as the judge](/docs/writing-evals/#using-a-decision-model-as-the-judge)).
@@ -103,9 +104,10 @@ the agent. You only need the API key for the provider you use: `ANTHROPIC_API_KE
 model: claude-haiku-5-5         # for every target
 targets:
   sales-agent:
-    model: claude-sonnet-5-5    # or per target
+    model:                      # or per target, here with its effort
+      id: claude-sonnet-5-5
+      effort: medium
     grading_model: claude-opus-5-5
-    effort: medium
 ```
 
 - **`model`** runs the agent. Without one, honest-agent picks a small, cheap model from
@@ -127,7 +129,8 @@ targets:
   calls took 2 to 4 seconds.
 - **The provider comes from the name:** `claude-*` is Anthropic; `gpt-*`, `o3` and
   similar are OpenAI; `gemini-*` is Google; `jev-*`, `gemini-decision-*` and
-  `decision:gpt-6-luna` are decision models. `run` stops on any other name, so a typo fails before the first call.
+  `decision:gpt-6-luna` are decision models; `openrouter:<model id>` and `<endpoint>:<model id>`
+  are models on an endpoint. `run` stops on any other name, so a typo fails before the first call.
 - **`grading_model`** is the model for grading, for both methods that use one:
   `extract_match` has it pull the value out of the answer, `llm_judge` has it judge the
   answer. `contains` uses none. Without one, honest-agent uses a stronger model from the
@@ -144,14 +147,18 @@ targets:
 
   A method you leave out gets the default. `--grading-model` sets both methods for one run,
   so it can't name a decision model, which can only judge `llm_judge` evals.
-- **`effort`** sets how much the agent's model thinks before it answers: `low`, `medium`
-  or `high`. Without it, none is sent and the provider's default applies. The effort is
-  part of what you evaluate: the report shows each model and effort as its own agent
-  model, such as `claude-haiku-5-5 · medium`.
-- **`grading_effort`** does the same for the grading model, for both `extract_match` and
-  `llm_judge`. It defaults to `low`, whether the grading model is the default or one you
-  choose: grading against an expected answer needs little thinking. Decision models take
-  none.
+- **`effort`** is set on the model, in its long form `{id, effort}`: how much it thinks
+  before it answers, `low`, `medium` or `high`. Without it, none is sent and the
+  provider's default applies. The effort is part of what you evaluate: the report shows
+  each model and effort as its own agent model, such as `claude-haiku-5-5 · medium`.
+  `--effort` sets it for one run.
+- **A grading model's effort** defaults to `low`, whether the grading model is the
+  default or one you choose: grading against an expected answer needs little thinking.
+  Set another on it (`grading_model: {id: claude-opus-5-5, effort: medium}`, or on each
+  method's model), or with `--grading-effort` for one run. Decision models take none.
+- **A target's `model` replaces the top-level one whole,** its effort included: to change
+  only the effort for one target, write the model's `id` there too. `--model` does the
+  same for one run.
 - Claude Haiku 4.5 and OpenAI's GPT-4 models don't accept an effort, so
   `run` stops if one is set for them. As a grading model they get no effort by default.
 
