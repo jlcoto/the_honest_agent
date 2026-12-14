@@ -8,12 +8,13 @@ SQL is written: seed scripts, tool implementations, storage code, docs.
 
 ## Design system
 
-`ui/src/ds/` is copied from the Claude Design project "The Honest Agent
-Design System", which is the source of truth and holds files that exist only
-there (guidelines, the `ui_kits/dashboard` screens, uploads). Never run the
-full `/design-sync` conversion against it: it can overwrite or delete those
-files. Sync with targeted file writes only — see `ui/src/ds/README.md` for
-the rules and the sync steps.
+`ui/src/ds/` is copied from "The Honest Agent Design System", the source of
+truth, which holds files that exist only there (guidelines, the
+`ui_kits/dashboard` screens, uploads). Since 2026-12-14 it's a Claude artifact
+(https://claude.ai/artifact/EGybd4zJmGZBc1fATnxaLU), no longer a Claude Design
+project, so `DesignSync` and `/design-sync` can't reach it. Change it by
+publishing only the files you changed, after reading them first, and rebuild its
+`_ds_bundle.js` after a component change: see `ui/src/ds/README.md` for the steps.
 
 ## Site
 
