@@ -60,11 +60,19 @@ left out of every count and named apart: "2 stopped with an error".
 
 ## How costs are shown
 
-Each page shows what the runs cost, as stored with each result: token counts × the
-providers' published prices on the day of the run (see
-[What a run costs](/docs/running-evals/#what-a-run-costs)). They're estimates, marked with
-an (i); your provider's bill is the real figure. A run with a model that has no price, or
-from before honest-agent stored costs, shows no cost or "Not recorded".
+Each page shows what the runs cost, as stored with each result. A model on OpenRouter
+costs what OpenRouter billed for each call. Any other model's cost is estimated, as token
+counts × its price: your [`prices:`](/docs/running-evals/#your-own-prices) entry for the
+model if it has one, else the table built into honest-agent, checked against the
+providers' pricing pages at each release. The run saves the prices it used, so its cost
+doesn't change later. A run can be partly each: an OpenRouter agent with a
+Claude grading model, say. Click the (i) next to a cost for a short note and a link to
+[What a run costs](/docs/running-evals/#what-a-run-costs), which has the details. A run
+with a model that has no price, or from before honest-agent stored costs, shows no cost or
+"Not recorded".
+
+For calls through OpenRouter, a result page also names the host that served them, since
+OpenRouter can send one model to different hosts: see [A result](#a-result).
 
 ## Overview
 
@@ -76,7 +84,7 @@ Under the title: when the latest run was.
 - **The cards** show the latest run's Passed, Passed accuracy and Passed provenance
   (see [How passes are counted](#how-passes-are-counted)): the count, the change in
   evals since the previous run, the percentage, and a small trend of the percentage.
-  Hover the (i) next to Passed for the rule. **Est. cost** is what the latest run cost,
+  Hover the (i) next to Passed for the rule. **Cost** is what the latest run cost,
   its change since the previous run, and a small trend.
 - **Scores by eval run** has one row per eval, grouped by category, and one column per run.
   Switch between Accuracy and Provenance at the top right. Hover a cell for its score and
@@ -100,7 +108,7 @@ model of the agent's most recent run; the others show their difference from it, 
 evals passed, on the evals both ran.
 
 - **Results by model** shows each model's latest run in the date range. Pick another run
-  from its menu. **Est. cost** is what that run cost, with what that comes to per eval
+  from its menu. **Cost** is what that run cost, with what that comes to per eval
   under it. Passed, Passed accuracy and Passed provenance are counted as on the Overview.
 - **Scores by model** has one column per model, with the same Accuracy and Provenance
   tabs and Passed row as the Overview. Grey cells are evals that weren't in that
@@ -140,12 +148,14 @@ that answer was graded, which tables it read, and the steps it took to get there
   the spacing changes, never the words or their case. The copy button copies the query exactly as
   the agent sent it, to run it again. The Trace shows queries the same way.
 - **Trace:** the agent's steps, from the prompt to the final answer. Across from the
-  prompt: how many steps it took, its tokens, what they cost and how long it took. "Show the raw text" under the final answer shows it exactly as the
-  agent sent it, which is what the grading model read. Expand a step to see the tool call, what it returned, and its tokens,
-  cost and time.
+  prompt: how many steps it took, its tokens, what they cost and how long it took, and for
+  an OpenRouter model the host that served it ("on DeepInfra", or "on 2 hosts"). "Show the raw text" under the final answer shows it exactly as the
+  agent sent it, which is what the grading model read. Expand a step to see the tool call, what it returned, its tokens,
+  cost and time, and on OpenRouter its host ("served by DeepInfra").
 - **Grading:** what the grading model did, for `extract_match` and `llm_judge`. "› Reply"
   opens its full reply, as it came back, and how many tokens it spent thinking. Across from
-  the grading method: its tokens, what they cost and how long it took. A reply cut off at
+  the grading method: its tokens, what they cost and how long it took, and on OpenRouter
+  its host ("on PrimeIntellect"). A reply cut off at
   its token limit shows "Not graded" and why. `contains` calls no model, so the card says so.
   When the grading model is an alias such as `jev-latest` and the reply names the version
   that answered, the chip shows both: `jev-latest → jev-1.14.0`.

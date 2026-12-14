@@ -1037,6 +1037,7 @@ function TraceCard({ r, raw, details, sqlCalls }: { r: ResultRow; raw: string | 
       </Card>
     )
   const steps = stepsOf(messages as Message[], sqlCalls)
+  const hosts = [...new Set((details?.steps ?? []).map((x) => x.served_by).filter((h): h is string => !!h))]
   const last = steps[steps.length - 1]
   const answered = last && last.calls.length === 0
   const shownSteps = answered ? steps.slice(0, -1) : steps
@@ -1070,13 +1071,15 @@ function TraceCard({ r, raw, details, sqlCalls }: { r: ResultRow; raw: string | 
         <div style={{ ...stack(4), paddingBottom: 14, borderBottom: line }}>
           <div style={withStats}>
             <span style={{ font: 'var(--type-label)', color: 'var(--fg-3)' }}>Prompt</span>
-            {/* The agent's part; the Est. cost card adds the grading. */}
+            {/* The agent's part; the Cost card adds the grading. */}
             <span style={stats}>
               {statLine([
                 `${steps.length} steps`,
                 `${tokens.toLocaleString('en-US')} tokens`,
                 r.agent_cost_usd != null ? smallUsd(r.agent_cost_usd) : null,
                 r.latency_ms != null ? secs(r.latency_ms) : null,
+                // OpenRouter can send one model to different hosts: which ones served this eval.
+                hosts.length === 1 ? `on ${hosts[0]}` : hosts.length > 1 ? `on ${hosts.length} hosts` : null,
               ])}
             </span>
           </div>
@@ -1139,6 +1142,7 @@ function TraceCard({ r, raw, details, sqlCalls }: { r: ResultRow; raw: string | 
                       {stats.input_tokens.toLocaleString('en-US')} in · {stats.output_tokens.toLocaleString('en-US')} out
                       {stats.cost_usd != null ? ` · ${smallUsd(stats.cost_usd)}` : ''}
                       {stats.duration_ms != null ? ` · ${secs(stats.duration_ms)}` : ''}
+                      {stats.served_by ? ` · served by ${stats.served_by}` : ''}
                       {stats.stop_reason === 'tool_use' ? ' · stopped for tool calls' : stats.stop_reason === 'end_turn' ? ' · stopped for the answer' : stats.stop_reason ? ` · stopped: ${stats.stop_reason}` : ''}
                     </span>
                   ) : null}
@@ -1248,6 +1252,7 @@ function GradedCard({ r, call }: { r: ResultRow; call: GradingCall | null }) {
                   `${(call.input_tokens + call.output_tokens).toLocaleString('en-US')} tokens`,
                   r.grading_cost_usd != null ? smallUsd(r.grading_cost_usd) : null,
                   call.duration_ms != null ? secs(call.duration_ms) : null,
+                  call.kind !== 'decision' && call.served_by ? `on ${call.served_by}` : null,
                 ])
               : null}
         </span>
@@ -1311,10 +1316,10 @@ function GradedCard({ r, call }: { r: ResultRow; call: GradingCall | null }) {
   )
 }
 
-/** The eval's estimated cost and tokens, the agent's and the grading's together; the Trace and Grading
+/** The eval's cost and tokens, the agent's and the grading's together; the Trace and Grading
  * cards show each part. */
 function CostStat({ r }: { r: ResultRow }) {
-  const label = asLabel(<CostInfo>Est. cost</CostInfo>)
+  const label = asLabel(<CostInfo>Cost</CostInfo>)
   const recorded = r.agent_input_tokens != null || r.agent_output_tokens != null
   const tokensIn = (r.agent_input_tokens ?? 0) + (r.grading_input_tokens ?? 0)
   const tokensOut = (r.agent_output_tokens ?? 0) + (r.grading_output_tokens ?? 0)

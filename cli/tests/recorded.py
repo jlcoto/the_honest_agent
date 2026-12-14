@@ -70,6 +70,7 @@ def record(
     result_id: str = "r1",
     eval_definition: EvalDefinition | None = None,
     settings: dict | None = None,
+    model: str = "claude-test",
 ) -> None:
     """Records one eval (and its run, the first time) with the given events, in order."""
     con = connect(results_path)
@@ -80,7 +81,7 @@ def record(
                 run_id,
                 agent_name="demo",
                 target="demo",
-                model="claude-test",
+                model=model,
                 judge_model="claude-judge",
                 settings=settings or SETTINGS,
                 tools_offered=[{"name": "query_warehouse", "description": "Run SQL", "inputSchema": {}}],

@@ -1,4 +1,4 @@
-"""Estimated cost: the price table, prices from the config file, and the cost of a call."""
+"""Cost: the price table, prices from the config file, and the cost of a call."""
 
 from __future__ import annotations
 
@@ -97,20 +97,20 @@ def _rows(agent, grading):
 
 def test_the_cost_line_shows_agent_and_grading_apart():
     line = cost_line(_rows([0.005, 0.0026], [0.009, 0.0086]), "claude-haiku-5-5", "claude-sonnet-5-5")
-    assert line == "Estimated cost: $0.025 (agent $0.008 · grading $0.018)"
+    assert line == "Cost: $0.025 (agent $0.008 · grading $0.018)"
 
 
 def test_a_model_without_a_price_is_named_never_counted_as_zero():
     rows = _rows([0.008], [None])
     assert cost_line(rows, "claude-haiku-5-5", "claude-new-model") == (
-        "Estimated cost: $0.008 for the agent · no price for the grading model claude-new-model; "
+        "Cost: $0.008 for the agent · no price for the grading model claude-new-model; "
         "add it under prices: in honest_agent_config.yml"
     )
     assert cost_line(_rows([None], [0.01]), "claude-new-model", "claude-sonnet-5-5").startswith(
-        "Estimated cost: $0.010 for grading · no price for the agent's model claude-new-model"
+        "Cost: $0.010 for grading · no price for the agent's model claude-new-model"
     )
     assert cost_line(_rows([None], [None]), "a", "b") == (
-        "Estimated cost: unknown (no prices for a or b); add them under prices: in honest_agent_config.yml"
+        "Cost: unknown (no prices for a or b); add them under prices: in honest_agent_config.yml"
     )
 
 

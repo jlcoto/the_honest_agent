@@ -119,7 +119,7 @@ function PassCell({ row, pass, unchecked }: { row: ModelRow; pass: PassKey; unch
   )
 }
 
-/** The run's estimated cost, and what that comes to per eval under it. */
+/** The run's cost, and what that comes to per eval under it. */
 function CostCell({ run, evals }: { run: Run; evals: number }) {
   const total = runCost(run)
   if (total == null)
@@ -254,7 +254,7 @@ export function Compare({
             subtitle={asLabel(
               <span>
                 Differences in evals vs the baseline, {baseline}, on the evals both ran ·{' '}
-                <CostInfo side="bottom">costs are estimates</CostInfo>
+                <CostInfo side="bottom">how costs are counted</CostInfo>
               </span>,
             )}
           >
@@ -334,7 +334,7 @@ export function Compare({
                 },
                 {
                   key: 'cost',
-                  label: 'Est. cost',
+                  label: 'Cost',
                   render: (r: ModelRow) => <CostCell run={r.run} evals={r.latest.size} />,
                 },
                 { key: 'passed', label: 'Passed', render: (r: ModelRow) => <PassCell row={r} pass="passed" /> },

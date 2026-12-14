@@ -31,6 +31,7 @@ from .llm import (
     response_tokens,
     served_model,
 )
+from .models import COMPATIBLE, provider_for, split_endpoint
 from .openai_agent_runner import invalid_arguments
 from .prices import Price, call_cost
 from .provenance import check_provenance
@@ -136,10 +137,10 @@ def _arguments(raw: str | None) -> dict:
         return invalid_arguments(raw)
 
 
-def step_details(events: list[dict], price: Price | None = None) -> dict:
+def step_details(events: list[dict], price: Price | None = None, bills: bool = False) -> dict:
     """What the conversation doesn't hold, for the report's Trace: each step's (model
-    call's) tokens, estimated cost (None without a price), duration and stop reason, in
-    order, and each tool call's duration by its tool_use id."""
+    call's) tokens, cost (billed when `bills`, else estimated; None without a price),
+    duration and stop reason, in order, and each tool call's duration by its tool_use id."""
     steps = []
     for event in events:
         if event["kind"] == "model_call" and event["response"] is not None:
@@ -148,10 +149,10 @@ def step_details(events: list[dict], price: Price | None = None) -> dict:
                 {
                     "input_tokens": tokens[0],
                     "output_tokens": tokens[1],
-                    "cost_usd": call_usd(price, event["provider"], event["response"]),
+                    "cost_usd": call_usd(price, event["provider"], event["response"], bills),
                     "duration_ms": event["duration_ms"],
                     "stop_reason": response_stop(event["provider"], event["response"]),
-                    **served(event["provider"], event["response"]),
+                    **served(event["provider"], event["response"], bills),
                 }
             )
     tool_ms = {
@@ -169,22 +170,34 @@ def billed_cost(fmt: str, response: dict) -> float | None:
     return float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None
 
 
-def call_usd(price: Price | None, fmt: str, response: dict) -> float | None:
-    """A call's cost in USD: what the endpoint billed when it says, else estimated at
-    `price`; None with neither."""
-    billed = billed_cost(fmt, response)
+def bills(settings: dict, model: str | None) -> bool:
+    """Whether `model`'s calls cost what its endpoint billed: only on an endpoint the run
+    saved as reporting cost (OpenRouter). Another server's `usage.cost` isn't trusted."""
+    if not model or provider_for(model) != COMPATIBLE:
+        return False
+    endpoint = (settings.get("endpoints") or {}).get(split_endpoint(model)[0]) or {}
+    return bool(endpoint.get("reports_cost"))
+
+
+def call_usd(price: Price | None, fmt: str, response: dict, bills: bool = False) -> float | None:
+    """A call's cost in USD: what the endpoint billed, when it `bills` and the response
+    says; else estimated at `price`; None with neither."""
+    billed = billed_cost(fmt, response) if bills else None
     if billed is not None:
         return billed
     return call_cost(price, fmt, response) if price else None
 
 
-def served(fmt: str, response: dict) -> dict:
-    """Which host and model an endpoint served a call from, when it says: OpenRouter routes
-    one model id to different hosts, so runs can differ by where they ran."""
+def served(fmt: str, response: dict, bills: bool = False) -> dict:
+    """Which host and model an endpoint served a call from, when it says (OpenRouter routes
+    one model id to different hosts, so runs can differ by where they ran), and whether
+    its cost is what the endpoint billed rather than an estimate."""
     if fmt != OPENAI_CHAT:
         return {}
     details = {"served_by": response.get("provider"), "served_model": response.get("model")}
-    return {key: value for key, value in details.items() if value}
+    return {key: value for key, value in details.items() if value} | {
+        "billed": bills and billed_cost(fmt, response) is not None
+    }
 
 
 def _thinking_tokens(fmt: str, response: dict) -> int | None:
@@ -201,7 +214,7 @@ def _thinking_tokens(fmt: str, response: dict) -> int | None:
     raise UnknownFormat(fmt)
 
 
-def grading_details(event: dict | None) -> dict | None:
+def grading_details(event: dict | None, bills: bool = False) -> dict | None:
     """What the report's Grading card shows about the grading call: its model, its full
     reply, its tokens (and how many went to thinking), its duration, why it stopped, and
     its token limit. For a decision model: the question it answered, its P(yes), its
@@ -234,7 +247,7 @@ def grading_details(event: dict | None) -> dict | None:
         "output_tokens": tokens[1],
         "thinking_tokens": _thinking_tokens(fmt, response),
         "duration_ms": event["duration_ms"],
-        **served(fmt, response),
+        **served(fmt, response, bills),
     }
 
 
@@ -336,10 +349,11 @@ def _price(settings: dict, model: str) -> Price | None:
 
 
 def _cost(settings: dict, model: str, responses: list[tuple[str, dict]]) -> float | None:
-    """USD for these calls: each one's billed cost where the endpoint reports it, else
-    estimated at the price the run saved for `model`; None when any call has neither."""
+    """USD for these calls: each one's billed cost where `model`'s endpoint bills (see
+    `bills`), else estimated at the price the run saved for `model`; None when any call
+    has neither."""
     price = _price(settings, model)
-    costs = [call_usd(price, provider, response) for provider, response in responses]
+    costs = [call_usd(price, provider, response, bills(settings, model)) for provider, response in responses]
     if not costs:
         return 0.0 if price else None
     return None if None in costs else sum(costs)
@@ -406,6 +420,7 @@ def derive_result(con, result_id: str) -> Derived:
         (e["provider"], e["response"]) for e in agent_events if e["kind"] == "model_call" and e["response"] is not None
     ]
     agent_tokens = [response_tokens(provider, response) for provider, response in agent_responses]
+    agent_bills = bills(settings, run["model"])
     agent_cache = [response_cache_tokens(provider, response) for provider, response in agent_responses]
     grading_tokens = response_tokens(grading["provider"], grading["response"]) if grading else (0, 0)
     latency_ms = (
@@ -472,8 +487,10 @@ def derive_result(con, result_id: str) -> Derived:
         "honest_agent_version": honest_agent_version(),
         # -- traces --
         "agent_trace": json.dumps(trace),
-        "step_details": json.dumps(step_details(agent_events, _price(settings, run["model"]))),
-        "grading_call": json.dumps(details) if (details := grading_details(grading)) else None,
+        "step_details": json.dumps(step_details(agent_events, _price(settings, run["model"]), agent_bills)),
+        "grading_call": json.dumps(details)
+        if (details := grading_details(grading, bills(settings, grading_model)))
+        else None,
         # -- tool_calls (expanded into one row per call by storage.py) --
         "sql_calls": sql_calls,
     }

@@ -944,7 +944,8 @@ def price_sources(models: Models, config: Config | None) -> str:
     for ref in models.refs:
         name = ref.name
         _, source = price_for(name, config.prices if config else None)
-        if source is None and ref.endpoint and ref.endpoint.reports_cost:
+        # A billed cost wins over a prices: entry (call_usd), so it's named first.
+        if ref.endpoint and ref.endpoint.reports_cost:
             shown.append(f"{name} billed by {ref.endpoint.name} per call")
         elif source == "config":
             shown.append(f"{name} from {config.path.name}")

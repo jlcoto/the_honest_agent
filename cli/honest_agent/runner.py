@@ -310,7 +310,7 @@ def graders_label(graders: dict[str, str]) -> str:
 
 
 def cost_line(rows: list[dict], model: str, grading_model: str) -> str:
-    """`Estimated cost: $0.025 (agent $0.008 · grading $0.018)`, or what could be priced
+    """`Cost: $0.025 (agent $0.008 · grading $0.018)`, or what could be priced
     and the model that couldn't; never $0 for a model without a price."""
     agent = [r["agent_cost_usd"] for r in rows]
     grading = [r["grading_cost_usd"] for r in rows]
@@ -318,16 +318,16 @@ def cost_line(rows: list[dict], model: str, grading_model: str) -> str:
     grading_cost = None if None in grading else sum(grading)
     if agent_cost is not None and grading_cost is not None:
         total = usd(agent_cost + grading_cost)
-        return f"Estimated cost: {total} (agent {usd(agent_cost)} · grading {usd(grading_cost)})"
+        return f"Cost: {total} (agent {usd(agent_cost)} · grading {usd(grading_cost)})"
     add = f"under prices: in {CONFIG_FILE_NAME}"
     if agent_cost is not None:
         missing = f"no price for the grading model {grading_model}"
-        return f"Estimated cost: {usd(agent_cost)} for the agent · {missing}; add it {add}"
+        return f"Cost: {usd(agent_cost)} for the agent · {missing}; add it {add}"
     if grading_cost is not None:
-        return f"Estimated cost: {usd(grading_cost)} for grading · no price for the agent's model {model}; add it {add}"
+        return f"Cost: {usd(grading_cost)} for grading · no price for the agent's model {model}; add it {add}"
     if model == grading_model:
-        return f"Estimated cost: unknown (no price for {model}); add it {add}"
-    return f"Estimated cost: unknown (no prices for {model} or {grading_model}); add them {add}"
+        return f"Cost: unknown (no price for {model}); add it {add}"
+    return f"Cost: unknown (no prices for {model} or {grading_model}); add them {add}"
 
 
 def resolve_agent_name(explicit: str | None, connected_client) -> str:
