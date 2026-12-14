@@ -1,7 +1,9 @@
 # Design system (vendored)
 
-Copied from the Claude Design project **The Honest Agent Design System**
-(`94963a67-cb9a-4a54-9fcf-5068be36c5dc`) on 2026-10-01; `tokens/colors.css` and
+Copied from the design system **The Honest Agent Design System**, now the Claude
+artifact https://claude.ai/artifact/EGybd4zJmGZBc1fATnxaLU (until 2026-12-14 the
+standalone Claude Design project `94963a67-cb9a-4a54-9fcf-5068be36c5dc`, since closed),
+on 2026-10-01; `tokens/colors.css` and
 `components/core/Badge.jsx` updated in both places on 2026-10-04, and the
 series palette (`--series-1…5`), `TrendChart` and the quiz → eval rename in
 `Heatmap` on 2026-10-05; `Badge`'s `size="sm"`, the dashboard kit's result
@@ -11,7 +13,7 @@ icons (`components/core/icons.js`, used by `Icon`) on 2026-10-08; the dark `--ch
 "No run" cells show) on 2026-10-14; the `copy` icon on 2026-10-26; `Heatmap`'s tooltip
 cost line and on-screen placement, and `Badge`'s "…" for long labels, on 2026-10-27; `Heatmap`'s
 pass-count lines (`totals`, `groupLines`, `rowLines`) and fixed tooltip width, `ScoreStat`'s
-`count` format, cost delta and alert line, and `Sparkline`'s end dot on 2026-11-03. The project's `readme.md` holds the full guidelines
+`count` format, cost delta and alert line, and `Sparkline`'s end dot on 2026-11-03. The design system's `README.md` holds the full guidelines
 (palette roles, accuracy buckets, type, voice); follow it when building views.
 
 **Used by the site too.** `site/` (the landing page and docs) imports this folder
@@ -21,43 +23,50 @@ to keep in step.
 
 - `styles.css` + `tokens/`: tokens as CSS variables, imported once in `main.tsx`.
 - `components/`: the components, copied **unchanged**, each `.jsx` with its
-  `.d.ts`. Don't edit them here. Change the design in Claude Design and copy
+  `.d.ts`. Don't edit them here. Change the design in the design system and copy
   again, so updates stay a clean diff. Import them from `./ds` (`index.ts`).
 - `globals.d.ts` and `allowUmdGlobalAccess` in `tsconfig.app.json` exist only
   so the copied `.d.ts` files type-check under React 19.
 
 ## Where changes go
 
-Claude Design holds the guidelines (`readme.md`) and the `ui_kits/dashboard`
+The design system holds the guidelines (`README.md`) and the `ui_kits/dashboard`
 screens; this folder holds a copy of the tokens and components the report is
 built from; `src/views/` holds the real screens.
 
-- **Tokens and components:** change them in Claude Design, then copy them here.
-- **Screens:** design them in Claude Design, or mock them as artifacts when real
-  data matters (as the result page's Trace did). Either way, check them against
-  the guidelines before building, and after merging update the matching kit
-  screen in Claude Design so it shows the product as it is.
+- **Tokens and components:** change them in the design system, then copy them here.
+- **Screens:** mock them as artifacts when real data matters (as the result page's
+  Trace did), and check them against the guidelines before building. After
+  merging, update the matching kit screen so it shows the product as it is.
 
-## Syncing with Claude Design
+## Syncing with the design system
 
-The Claude Design project holds files that exist only there, so never run the
-full `/design-sync` conversion (it rebuilds a project from a repo, replacing
-or deleting what's there). Use targeted `DesignSync` writes instead, once per
-finished redesign rather than per tweak:
+Since 2026-12-14 the design system is an artifact made from Claude's "Design
+System" type, not a Claude Design project: `DesignSync` and `/design-sync` can't
+reach it any more. Its files live under `project/` in the artifact, with the same
+paths as before (`project/components/data/Heatmap.jsx`, `project/ui_kits/dashboard/…`,
+`project/README.md`). The artifact's `SKILL.md` is the type's own guide to
+changing it. Only what was checked on 2026-12-14 is stated here:
 
-1. `get_file` every remote file you'll touch and compare it with the copy
-   here, so you start from what's really there.
-2. Edit copies in a scratch folder. For `ui_kits/dashboard` screens, test
-   locally first: build `src/ds/index.ts` with Vite in lib mode as an IIFE
-   named `TheHonestAgentDesignSystem_94963a` (React as the global `React`,
-   plus a small `ReactJSXRuntime` shim), and load the screen with fake
-   `HA_DATA`.
-3. `finalize_plan` with the exact paths and no deletes.
-4. Write `_ds_needs_recompile`, then the files, then `_ds_needs_recompile`
-   again. Claude Design rebuilds `_ds_bundle.js` from the component sources;
-   never edit the bundle directly.
-5. Update this README's copy date, and the screens (`ui_kits/dashboard`) when
-   a view's design changed.
+1. **Read before you write.** With the Artifact tool, `read` the index
+   `project/design-system.json` and every file you'll change (`paths`), and
+   compare them with the copy here: people edit the design system too.
+2. **Edit copies in one scratch folder**, at their paths under `project/`.
+3. **Publish only the files you changed** to the artifact's URL (`root` = that
+   folder, `files` = system path → path under it). In the last call, send the
+   index read again right before, with its `lastChange` set and every other key
+   kept.
+4. **The bundle isn't rebuilt for you.** The screens and cards load
+   `project/_ds_bundle.js`, which Claude Design used to rebuild after a component
+   change. The move carried it over as it was. After changing a component,
+   rebuild it here (Vite in lib mode, `src/ds/index.ts` as an IIFE named
+   `TheHonestAgentDesignSystem_94963a`, React as the global `React`, plus a small
+   `ReactJSXRuntime` shim) and publish it with the component.
+5. Update this README's copy date, and the kit screens when a view's design changed.
+
+The move left the artifact unfinished: its index has `"editing": "off"` and a
+`source` entry, so its page offers "Finish setting up", which reorganizes the files
+into the type's own format. Not done yet; decide before relying on the page's editor.
 
 Not copied: the `ui_kits/dashboard` reference screens, guideline cards, and
 `assets/logo-mark.png` (`Logo` needs it; copy it into `public/` before using
