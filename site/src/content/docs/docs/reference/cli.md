@@ -35,6 +35,20 @@ honest-agent debug [OPTIONS]
 - **`--mcp-bearer-token TEXT`**: [--mcp-url only] Bearer token sent as the Authorization header. *(environment variable `MCP_BEARER_TOKEN`)*
 - **`--mcp-env NAME`**: [--mcp-command only] Environment variable the local MCP server needs, e.g. MOTHERDUCK_TOKEN. Repeat for several. The server gets only these plus a minimal environment (PATH, HOME, ...), never the rest of .env. Defaults to the target's mcp_env.
 
+## `export`
+
+Send finished runs to a tracing backend that takes OTLP (Langfuse and Jaeger are tested) as OpenTelemetry traces: one trace per eval, with each model, tool and grading call as a span and the verdicts as evaluation events, at the times the run recorded them. Reads the raw record and calls no model. The first export to a backend starts from each agent's latest run; every export after it sends the runs since then that the backend doesn't have yet, so a missed day is caught up. An eval goes twice only if a send failed partway. --since and --run-id reach other runs. Prompts, answers, SQL and tool results are only sent with OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true. Needs the otel extra: pip install 'honest-agent[otel]'.
+
+```bash
+honest-agent export [OPTIONS]
+```
+
+- **`--otlp`**: Send the evals as OpenTelemetry traces over OTLP/HTTP, to the backend set by the standard OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_HEADERS variables.
+- **`--results-path TEXT`**: Local DuckDB file where results are stored (created on first `run`), or a MotherDuck database as md:&lt;name>, opened with HONEST_AGENT_RESULTS_TOKEN.
+- **`--since [%Y-%m-%d]`**: Export runs started on or after this date (UTC), from now on: an earlier date sends older runs, a later one skips the runs before it for good.
+- **`--run-id TEXT`**: Send only this run, whenever it ran. Doesn't change which runs later exports send.
+- **`--force`**: Send evals this endpoint already has again. Some backends (Langfuse) then count them twice.
+
 ## `init`
 
 Write a new project's starter files: config, a first eval and .env.

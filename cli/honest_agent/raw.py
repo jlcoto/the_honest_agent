@@ -201,20 +201,26 @@ def read_records(results_path: str, run_id: str | None = None, eval_id: str | No
         if eval_id is not None:
             clauses.append("e.eval_id = ?")
             params.append(eval_id)
-        where_sql = f" where {' and '.join(clauses)}" if clauses else ""
-
-        def rows(sql: str, args: list) -> list[dict]:
-            cursor = con.execute(sql, args)
-            names = [d[0] for d in cursor.description]
-            return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
-
-        records = []
-        runs: dict[str, dict] = {}
-        for evaluation in rows(f"select * from raw.evals e{where_sql} order by e.started_at", params):
-            if evaluation["run_id"] not in runs:
-                runs[evaluation["run_id"]] = rows("select * from raw.runs where run_id = ?", [evaluation["run_id"]])[0]
-            events = rows("select * from raw.events where result_id = ? order by seq", [evaluation["result_id"]])
-            records.append({"run": runs[evaluation["run_id"]], "eval": evaluation, "events": events})
-        return records
+        return query_records(con, " and ".join(clauses), params)
     finally:
         con.close()
+
+
+def query_records(con, where_sql: str = "", params: list | None = None) -> list[dict]:
+    """`read_records` on an open connection: the records of the evals (alias `e`, of
+    `raw.evals`) that `where_sql` matches, oldest first."""
+
+    def rows(sql: str, args: list) -> list[dict]:
+        cursor = con.execute(sql, args)
+        names = [d[0] for d in cursor.description]
+        return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+
+    where = f" where {where_sql}" if where_sql else ""
+    records = []
+    runs: dict[str, dict] = {}
+    for evaluation in rows(f"select * from raw.evals e{where} order by e.started_at", params or []):
+        if evaluation["run_id"] not in runs:
+            runs[evaluation["run_id"]] = rows("select * from raw.runs where run_id = ?", [evaluation["run_id"]])[0]
+        events = rows("select * from raw.events where result_id = ? order by seq", [evaluation["result_id"]])
+        records.append({"run": runs[evaluation["run_id"]], "eval": evaluation, "events": events})
+    return records

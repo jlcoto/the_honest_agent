@@ -78,6 +78,7 @@ export default defineConfig({
         { label: 'Storing results', link: '/docs/storing-results/' },
         { label: 'The report', link: '/docs/report/' },
         { label: 'Setting up alerts', link: '/docs/alerts/' },
+        { label: 'Send runs to a tracing backend', link: '/docs/tracing/' },
         { label: 'Troubleshooting', link: '/docs/troubleshooting/' },
         {
           label: 'Running it for a team',
