@@ -17,9 +17,9 @@ Every span carries the run id as `session.id`. The spans follow the OpenTelemetr
 backend that reads them shows them as agent, model and tool steps. The export reads what
 the run recorded and calls no model, so it costs nothing to run.
 
-We tested it with [Langfuse](https://langfuse.com/) (Cloud, EU region) and
-[Jaeger](https://www.jaegertracing.io/). Other backends that take OTLP over HTTP should
-work too, but we haven't tried them.
+We tested it with [Langfuse](https://langfuse.com/) and
+[Jaeger](https://www.jaegertracing.io/) (setup in [Backends we tested](#backends-we-tested)).
+Other backends that take OTLP over HTTP should work too, but we haven't tried them.
 
 ## 1. Install the otel extra
 
@@ -31,51 +31,33 @@ uv add "honest-agent[otel] @ git+https://github.com/jlcoto/the_honest_agent.git@
 
 ## 2. Point it at your backend
 
-The export is configured with OpenTelemetry's standard variables. Put them in `.env`,
-like the other secrets.
-
-### Langfuse
-
-Create a key pair in your Langfuse project (**Settings → API Keys**), and encode it:
+The export sends OTLP over HTTP, configured with OpenTelemetry's
+[standard variables](https://opentelemetry.io/docs/specs/otel/protocol/exporter/). Put
+them in `.env`, like the other secrets:
 
 ```bash
-echo -n "pk-lf-...:sk-lf-..." | base64
+OTEL_EXPORTER_OTLP_ENDPOINT=<your backend's OTLP endpoint>
+OTEL_EXPORTER_OTLP_HEADERS=<its auth header, as key=value>
 ```
+
+Your backend's OTLP docs give both values. With neither set, the export sends to
+`http://localhost:4318`, where a local collector or Jaeger listens. For the two backends we
+tested, see [Backends we tested](#backends-we-tested).
+
+Then decide whether the traces should hold text. By default they don't: you see each
+step, its timing, tokens and errors, but not the prompts, SQL, tool results or answers you
+need to see why an eval failed. To send those too, add:
 
 ```bash
-OTEL_EXPORTER_OTLP_ENDPOINT=https://cloud.langfuse.com/api/public/otel
-OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic%20<the base64 output>,x-langfuse-ingestion-version=4
+OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true
 ```
 
-- Write the space after `Basic` as `%20`: the variable's values are URL-encoded.
-- Keep `x-langfuse-ingestion-version=4`. Without it, Langfuse can take up to 10 minutes to
-  show the traces.
-- For another region or a self-hosted Langfuse, use its URL: see Langfuse's
-  [OpenTelemetry docs](https://langfuse.com/integrations/native/opentelemetry).
-
-### Jaeger, on your machine
-
-To try it locally, run Jaeger with Docker:
-
-```bash
-docker run -d --rm --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/jaeger:latest
-```
-
-With no `OTEL_EXPORTER_OTLP_ENDPOINT` set, the export sends to `http://localhost:4318`,
-where Jaeger listens. Its UI is at http://localhost:16686. `docker stop jaeger` stops it
-and removes it.
+[What gets sent](#what-gets-sent) lists both cases.
 
 ## 3. Export
 
 ```bash
 uv run honest-agent export --otlp
-```
-
-```
-First export of sales-agent to https://cloud.langfuse.com/api/public/otel/v1/traces: it starts from the latest run (2026-12-14 17:39 UTC). Earlier runs stay out; send them with --since or --run-id.
-Sent 2 eval(s) from 1 run(s) (started 2026-12-14 17:39 UTC) to https://cloud.langfuse.com/api/public/otel/v1/traces: 2 trace(s), 14 spans, one session per run.
-Without prompts, answers, SQL or tool results: set OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true to include them.
-The traces keep the runs' own times: set your backend's time range to include them.
 ```
 
 The traces carry the times the run happened, not the time you exported them. To find an
@@ -103,31 +85,27 @@ run on it exports. That makes it safe to run after every `run`:
 - **`--run-id <run id>` sends one run**, whenever it ran, without changing where the
   exports start. It won't send a run the backend already has, unless you add `--force`.
 
-Each backend keeps its own record: a run already sent to Jaeger still goes to Langfuse.
-A backend is known by its URL, though, not by its key, and every Langfuse Cloud project in
-a region has the same URL. If you switch the keys to another Langfuse project, the export
-thinks that project has the runs already. Send them with `--since <date> --force`.
+Each backend keeps its own record: a run already sent to one backend still goes to
+another. A backend is known by its URL, not by its key: if you switch to another project
+that has the same URL, the export thinks that project has the runs already. Send them
+with `--since <date> --force`.
 
 :::caution
-Don't send the same evals twice to Langfuse. It keeps both copies: the trace view shows
-each step once, but its dashboards count the cost, tokens and observations twice. The only
-fix is to [delete the traces](https://langfuse.com/docs/administration/data-deletion) and
-export them again. So use `--force` only with a backend that handles it, like Jaeger.
+Some backends keep both copies of an eval sent twice, and count its cost and tokens twice.
+Langfuse does: see [Langfuse](#langfuse). Use `--force` only with a backend that handles
+it, or with one that doesn't have those evals yet.
 :::
 
 ## What gets sent
 
-By default, the traces hold the structure of each eval and its numbers, but none of its
-text: no prompt, answer, SQL, tool result or grading rationale. Error messages are left
-out too, since a tool error can quote the SQL. To include the text, set the standard
-switch:
+By default, the traces hold the structure of each eval, its names and its numbers, but
+none of its text: no prompt, answer, SQL, tool result or grading rationale. Error messages
+are left out too, since a tool error can quote the SQL. A failed call still shows that it
+failed, and with which error class. `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true`
+adds the text.
 
-```bash
-OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true
-```
-
-Your results file always keeps everything; this only decides what leaves it. A model
-call's span holds the messages new in that call, not the whole conversation again.
+Your results file always keeps everything; the switch only decides what leaves it. A
+model call's span holds the messages new in that call, not the whole conversation again.
 
 Each eval's trace has:
 
@@ -137,22 +115,8 @@ Each eval's trace has:
 | `chat <model>` | Provider, model, input and output tokens, cached tokens, and why the call stopped. `honest_agent.call_kind` tells the agent's calls (`model_call`) from the grading call (`grading_call`). |
 | `execute_tool <tool>` | The tool and its call id. A tool call that returned an error has an error status; one honest-agent refused because its SQL wasn't a read is marked `honest_agent.tool.refused`, one stopped by `tool_timeout` `honest_agent.tool.timed_out`. |
 
-### In Langfuse
-
-Langfuse shows the eval as an agent, each model call as a generation with its cost (for models Langfuse has prices for), and
-each tool call as a tool, with the eval's prompt and answer as the trace's input and output
-when content is on. Every span carries the run id as `session.id`, which Langfuse records
-as the trace's session, so you can filter a run's evals by session.
-
-Langfuse shows only the data inside your plan's
-[data access window](https://langfuse.com/faq/all/data-access-vs-data-retention): 30 days
-on the free Hobby plan. A run older than that is accepted, and the export reports it as
-sent, but it doesn't show in Langfuse. Langfuse still stores it, and shows it after an
-upgrade to a plan with a longer window. Keep that in mind before a `--since` backfill.
-
-Langfuse doesn't turn the `gen_ai.evaluation.result` events into scores: the verdicts
-don't show in Langfuse at all. They're in the report, and backends that show span events,
-like Jaeger, show them on the eval's span.
+How a backend shows the verdicts varies: one that shows span events, like Jaeger, shows
+them on the eval's span. They're always in the report.
 
 ## In CI
 
@@ -169,11 +133,11 @@ step shows a warning, and the next export catches up.
 ```yaml
       - name: Run evals
         run: honest-agent run --target "$HONEST_AGENT_TARGET"
-      - name: Send the run to Langfuse
+      - name: Send the run to your tracing backend
         if: always() && steps.download.outcome == 'success' && hashFiles('honest_agent_results/results.duckdb') != ''
         continue-on-error: true
         env:
-          OTEL_EXPORTER_OTLP_ENDPOINT: https://cloud.langfuse.com/api/public/otel
+          OTEL_EXPORTER_OTLP_ENDPOINT: ${{ secrets.OTEL_EXPORTER_OTLP_ENDPOINT }}
           OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
         run: honest-agent export --otlp
       # then upload the results file, as before
@@ -181,3 +145,59 @@ step shows a warning, and the next export catches up.
 
 Install with the `otel` extra in that job:
 `uv tool install "honest-agent[otel] @ git+https://github.com/jlcoto/the_honest_agent.git@v0.7.0#subdirectory=cli"`.
+
+## Backends we tested
+
+### Langfuse
+
+We tested Langfuse Cloud, EU region. Create a key pair in your Langfuse project
+(**Settings → API Keys**), and encode it:
+
+```bash
+echo -n "pk-lf-...:sk-lf-..." | base64
+```
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=https://cloud.langfuse.com/api/public/otel
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic%20<the base64 output>,x-langfuse-ingestion-version=4
+```
+
+- Write the space after `Basic` as `%20`: the variable's values are URL-encoded.
+- Keep `x-langfuse-ingestion-version=4`. Without it, Langfuse can take up to 10 minutes to
+  show the traces.
+- For another region or a self-hosted Langfuse, use its URL: see Langfuse's
+  [OpenTelemetry docs](https://langfuse.com/integrations/native/opentelemetry).
+
+**What you see.** Langfuse shows the eval as an agent, each model call as a generation
+with its cost (for models Langfuse has prices for), and each tool call as a tool, with the
+eval's prompt and answer as the trace's input and output when content is on. It records
+the run id as the trace's session, so you can filter a run's evals by session. It doesn't
+turn the `gen_ai.evaluation.result` events into scores: the verdicts don't show in
+Langfuse at all.
+
+**Don't send the same evals twice.** Langfuse keeps both copies: the trace view shows each
+step once, but its dashboards count the cost, tokens and observations twice. The only fix
+is to [delete the traces](https://langfuse.com/docs/administration/data-deletion) and
+export them again.
+
+**Switching projects.** Every Langfuse Cloud project in a region has the same URL, so
+after you switch the keys to another project, the export thinks it has the runs already.
+Send them with `--since <date> --force`.
+
+**Old runs.** Langfuse shows only the data inside your plan's
+[data access window](https://langfuse.com/faq/all/data-access-vs-data-retention): 30 days
+on the free Hobby plan. A run older than that is accepted, and the export reports it as
+sent, but it doesn't show in Langfuse. Langfuse still stores it, and shows it after an
+upgrade to a plan with a longer window. Keep that in mind before a `--since` backfill.
+
+### Jaeger, on your machine
+
+To try it locally, run Jaeger with Docker:
+
+```bash
+docker run -d --rm --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/jaeger:latest
+```
+
+With no `OTEL_EXPORTER_OTLP_ENDPOINT` set, the export sends to `http://localhost:4318`,
+where Jaeger listens. Its UI is at http://localhost:16686, and it shows the verdicts as
+events on the eval's span. `docker stop jaeger` stops it and removes it.
