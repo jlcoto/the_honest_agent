@@ -52,8 +52,6 @@ need to see why an eval failed. To send those too, add:
 OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true
 ```
 
-[What gets sent](#what-gets-sent) lists both cases.
-
 ## 3. Export
 
 ```bash
