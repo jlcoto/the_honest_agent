@@ -68,17 +68,20 @@ def _kind(node: exp.Expression) -> str:
     return {"truncatetable": "TRUNCATE"}.get(node.key, node.key.upper())
 
 
+# How a refused call starts, in the error result the agent gets (otel_export.py marks them).
+REFUSED = "honest-agent didn't run this SQL"
+
+
 def refusal(sql: str) -> str | None:
     """Why `sql` won't be run, or None when every statement in it only reads."""
     statements = parse_statements(sql)
     if statements is None:
-        return "honest-agent didn't run this SQL: it couldn't be parsed, so it can't be checked as read-only."
+        return f"{REFUSED}: it couldn't be parsed, so it can't be checked as read-only."
     for statement in statements:
         kind = _not_a_read(statement)
         if kind is not None:
             return (
-                f"honest-agent didn't run this SQL: it contains a {kind} statement, and only reads "
-                "(select, show, describe, use) are allowed."
+                f"{REFUSED}: it contains a {kind} statement, and only reads (select, show, describe, use) are allowed."
             )
     return None
 

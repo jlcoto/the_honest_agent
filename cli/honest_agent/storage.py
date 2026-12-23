@@ -407,6 +407,16 @@ def read_all_results(results_path: str, since: str | None = None) -> list[dict[s
         con.close()
 
 
+def results_by_id(con, result_ids: list[str]) -> dict[str, dict[str, Any]]:
+    """The `results` rows of these evals on an open connection, by result_id."""
+    if not result_ids or not _table_exists(con, "results"):
+        return {}
+    columns_sql = _known_columns(con, "results", _RESULTS_COLUMN_NAMES)
+    cursor = con.execute(f"select {columns_sql} from results where list_contains(?, result_id)", [result_ids])
+    columns = [d[0] for d in cursor.description]
+    return {row["result_id"]: row for row in (dict(zip(columns, r, strict=True)) for r in cursor.fetchall())}
+
+
 def latest_run_timestamp(results_path: str) -> str | None:
     """When the most recent stored run started, or None if there's nothing stored."""
     if not results_exist(results_path):

@@ -1229,5 +1229,111 @@ def logs(ctx: click.Context, results_path: str | None, run_id: str | None, eval_
         click.echo()
 
 
+@main.command()
+@click.option(
+    "--otlp",
+    is_flag=True,
+    help="Send the evals as OpenTelemetry traces over OTLP/HTTP, to the backend set by the standard "
+    "OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_HEADERS variables.",
+)
+@click.option("--results-path", default=None, help=_RESULTS_PATH_HELP)
+@click.option(
+    "--since",
+    type=click.DateTime(formats=["%Y-%m-%d"]),
+    default=None,
+    help="Export runs started on or after this date (UTC), from now on: an earlier date sends "
+    "older runs, a later one skips the runs before it for good.",
+)
+@click.option(
+    "--run-id",
+    default=None,
+    help="Send only this run, whenever it ran. Doesn't change which runs later exports send.",
+)
+@click.option(
+    "--force",
+    is_flag=True,
+    help="Send evals this endpoint already has again. Some backends (Langfuse) then count them twice.",
+)
+@click.pass_context
+def export(ctx: click.Context, otlp: bool, results_path: str | None, since, run_id: str | None, force: bool):
+    """Send finished runs to a tracing backend that takes OTLP (Langfuse and Jaeger are
+    tested) as OpenTelemetry traces: one trace per eval, with each model, tool and grading
+    call as a span and the verdicts as evaluation events, at the times the run recorded
+    them. Reads the raw record and calls no model.
+
+    The first export to a backend starts from each agent's latest run; every export after
+    it sends the runs since then that the backend doesn't have yet, so a missed day is
+    caught up. An eval goes twice only if a send failed partway. --since and --run-id
+    reach other runs.
+
+    Prompts, answers, SQL and tool results are only sent with
+    OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true. Needs the otel extra:
+    pip install 'honest-agent[otel]'."""
+    from . import otel_export
+    from .raw import has_raw_layer
+
+    if not otlp:
+        raise click.UsageError("Choose where to export: --otlp (the only destination for now).")
+    if since is not None and run_id is not None:
+        raise click.UsageError("Use --since or --run-id, not both.")
+    try:
+        import opentelemetry.exporter.otlp.proto.http  # noqa: F401
+        import opentelemetry.sdk  # noqa: F401
+    except ImportError as exc:
+        raise click.ClickException(otel_export.INSTALL_HINT) from exc
+
+    results_path = _results_path(ctx, results_path)
+    if not results_exist(results_path):
+        raise click.ClickException(f"No results file at {results_path}.")
+    target = otel_export.endpoint()
+    content = otel_export.capture_content()
+    con = connect(results_path)
+    try:
+        if not has_raw_layer(con) or not con.execute("select count(*) from raw.runs").fetchone()[0]:
+            raise click.ClickException(f"No recorded runs in {results_path}.")
+        chosen = otel_export.select_evals(con, target, run_id=run_id, since=since, force=force)
+        for agent, point in chosen.new_starts:
+            click.echo(
+                f"First export of {agent or 'runs without an agent name'} to {target}: it starts from the "
+                f"latest run ({point:%Y-%m-%d %H:%M} UTC). Earlier runs stay out; send them with --since or --run-id."
+            )
+        if chosen.unfinished:
+            click.echo(
+                f"Left out {chosen.unfinished} eval(s) that have no result yet: still running, "
+                "or their run stopped partway."
+            )
+        if not chosen.result_ids:
+            if run_id is not None and not chosen.already:
+                raise click.ClickException(f"Run {run_id} has no finished evals to send.")
+            if run_id is not None:
+                raise click.ClickException(
+                    f"{target} already has run {run_id}. Add --force to send it again "
+                    "(some backends, Langfuse among them, then count it twice)."
+                )
+            click.echo(f"Nothing new to export to {target}.")
+            return
+        sent, spans = otel_export.export(con, target, chosen.result_ids, content)
+    except otel_export.ExportError as exc:
+        raise click.ClickException(str(exc)) from exc
+    finally:
+        con.close()
+
+    runs = {record["eval"]["run_id"]: record["run"]["started_at"] for record in sent}
+    first, last = min(runs.values()), max(runs.values())
+    when = f"{first:%Y-%m-%d %H:%M}" if first == last else f"{first:%Y-%m-%d %H:%M} to {last:%Y-%m-%d %H:%M}"
+    click.echo(
+        f"Sent {len(sent)} eval(s) from {len(runs)} run(s) (started {when} UTC) to {target}: "
+        f"{len(sent)} trace(s), {spans} spans, one session per run."
+    )
+    if force and chosen.already:
+        click.echo(f"{chosen.already} of them were there already and went again (--force).")
+    if not content:
+        click.echo(
+            "Without prompts, answers, SQL or tool results: set "
+            f"{otel_export.CAPTURE_CONTENT_ENV}=true to include them."
+        )
+    click.echo("The traces keep the runs' own times: set your backend's time range to include them.")
+
+
 if __name__ == "__main__":
     main()

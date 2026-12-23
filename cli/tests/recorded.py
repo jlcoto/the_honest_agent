@@ -71,6 +71,7 @@ def record(
     eval_definition: EvalDefinition | None = None,
     settings: dict | None = None,
     model: str = "claude-test",
+    agent_name: str = "demo",
 ) -> None:
     """Records one eval (and its run, the first time) with the given events, in order."""
     con = connect(results_path)
@@ -79,7 +80,7 @@ def record(
         if not con.execute("select count(*) from raw.runs where run_id = ?", [run_id]).fetchone()[0]:
             recorder.start_run(
                 run_id,
-                agent_name="demo",
+                agent_name=agent_name,
                 target="demo",
                 model=model,
                 judge_model="claude-judge",

@@ -4,6 +4,20 @@ honest-agent is in alpha: a minor version (0.1 -> 0.2) can break things, and
 its notes start with what changed and what to do. A patch version (0.1.0 ->
 0.1.1) only fixes bugs.
 
+## Unreleased
+
+- **`honest-agent export --otlp` sends runs to a tracing backend** as OpenTelemetry
+  traces, over OTLP/HTTP to the backend set by the standard `OTEL_EXPORTER_OTLP_*`
+  variables. Tested with Langfuse and Jaeger. Each eval is one trace: an `invoke_agent`
+  span with the verdicts as `gen_ai.evaluation.result` events, a `chat` span per model and
+  grading call, an `execute_tool` span per tool call, at the times the run recorded them;
+  the run id is the `session.id`. Prompts, answers, SQL and tool results are only sent with
+  `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true`. The first export to a backend
+  starts from each agent's latest run, and each export after it sends what that backend
+  doesn't have yet, so it can run after every `run`; `--since` and `--run-id` reach older
+  runs. It needs the new `otel` extra (`honest-agent[otel]`). See
+  [Send runs to a tracing backend](https://thehonestagent.dev/docs/tracing/).
+
 ## v0.7.0 (alpha) — 2026-12-14
 
 - **Breaking: effort is set on the model now.** The config file's `effort` and
